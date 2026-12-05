@@ -1,0 +1,15 @@
+# Repo PUBLICO: nunca subir voz, audio, video, claves ni entornos
+voces/
+*.wav
+*.mp3
+*.mp4
+*.mov
+*.m4a
+.env
+.env.*
+*.key
+*.pem
+.venv*/
+__pycache__/
+salidas/
+renders/
