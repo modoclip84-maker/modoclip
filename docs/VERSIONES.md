@@ -23,6 +23,7 @@ Archivos: `motor/anim.py`, `motor/acciones.py`, `motor/demo.py` (nuevo), `prueba
 Pruebas: regresión pixel a pixel contra v0.3 (sin rig y con rig viejo, cuerpo panza y palo): 46/46 idénticos.
 Escena `pulso` (v0.3) renderiza igual. Hoja visual de gestos/emociones/salto revisada. Demo: 300 cuadros, 5,00 s,
 1920x1080, 60 fps, audio -16 LUFS aprox. (pico -1,5 dB).
+Prueba extra (fuera de la cola de publicación): `python3 motor/demo.py v0.4 demos --escena agarre` → alcanza un vaso, cierra los dedos, lo levanta y reacciona con un salto elástico y pulgar arriba (render 58 s). Corregido: pico con valor complejo por redondeo (max(0, sin)).
 Render del demo: 48 s en CPU (4 núcleos) ≈ 6 cuadros/s.
 Demo: `demos/Demo_v0.4_2026-12-06.mp4` (local, fuera de git) + Google Drive.
 Pendiente: gestos en manos sincronizados con la voz automáticamente; caminar con ciclo de pasos y transferencia de
