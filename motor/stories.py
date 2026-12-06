@@ -534,7 +534,7 @@ def pulso(im, d, t, D):
     pal = ESCENA["palabras"]; fin_frase = 0.10 + (pal[-1][1] if pal else 1.2)   # 0.10 = LEAD de armar_voz
     t_alc = fin_frase + 0.2                                         # la mano sale apenas termina de alardear
     vaso_der = Agarre("der", VASO, inicio=t_alc, alcance=0.45, duda=0.0, cierre=0.1,
-                      toma=(-45, 4), ang=0.0, ancho=68, levantar_en=t_alc + 0.6, levantar=0.55, destino=(420, 446))
+                      toma=(-38, 4), ang=0.0, ancho=68, levantar_en=t_alc + 0.6, levantar=0.55, destino=(420, 446))
     t_tiembla, t_nota = t_alc + 1.35, t_alc + 1.65                   # empieza a temblar / lo descubre
     t_suj = t_nota + 0.85                                           # despues de la pausa: la otra mano
     amp = 5.5 * tramo(t, t_tiembla, 0.35) + 2.0 * tramo(t, t_nota, 0.6)

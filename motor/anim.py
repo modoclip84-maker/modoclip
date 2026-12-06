@@ -108,29 +108,38 @@ def _curva(s, e, h, n=14):
     return [((1 - u) ** 2 * s[0] + 2 * (1 - u) * u * c[0] + u * u * h[0],
              (1 - u) ** 2 * s[1] + 2 * (1 - u) * u * c[1] + u * u * h[1]) for u in (k / n for k in range(n + 1))]
 
-def _dedo(d, a, b, w=11):
+def _dedo(d, pts, w=11):
+    """Dedo: base -> nudillo -> punta, con contorno negro y punta redondeada."""
     for (col, ww) in ((BLACK, w + 10), (WHITE, w)):
-        d.line([a, b], fill=col, width=ww)
-        for p in (a, b):
+        d.line(pts, fill=col, width=ww, joint="curve")
+        for p in (pts[0], pts[-1]):
             d.ellipse([p[0] - ww / 2, p[1] - ww / 2, p[0] + ww / 2, p[1] + ww / 2], fill=col)
+
+DEDO = 30          # largo de un dedo desde el centro de la palma: no cambia al cerrar (se curva, no se estira)
 
 def mano(d, p, ang=0.0, grip=None, ancho=34, r=17):
     """Mano blanca redonda. grip=None: la mano original (sin dedos).
-    grip 0..1: 0 = abierta (3 dedos en abanico + pulgar), 1 = cerrada alrededor de algo de `ancho` px.
+    grip 0..1: 0 = abierta (3 dedos en abanico + pulgar), 1 = cerrada. Los dedos tienen largo fijo (DEDO):
+    al cerrar se juntan y doblan la ultima falange; rodean lo que agarran sin estirarse.
+    ancho < 20 = puño: los dedos se esconden detras de la palma (la mano redonda oficial).
     ang: direccion de los dedos en radianes (0 = hacia la derecha de la pantalla)."""
     if grip is not None:
         g = max(0.0, min(1.0, grip))
         up = 1 if math.sin(ang + 1.4) < math.sin(ang - 1.4) else -1          # el pulgar siempre arriba
-        L = lerp(36, ancho, g)                                                 # ancho chico + grip 1 = puño (mano redonda)
-        ta = ang + up * (1.45 - 0.75 * g)
-        lt = min(27, 8 + 0.55 * L)
-        _dedo(d, p, (p[0] + lt * math.cos(ta), p[1] + lt * math.sin(ta)))
+        L = DEDO if ancho >= 20 else lerp(DEDO, ancho, g)
+        ta = ang + up * (1.45 - 0.65 * g)                                      # pulgar: se acerca a los dedos al cerrar
+        lt = min(24, 6 + 0.6 * L)
+        _dedo(d, [p, (p[0] + lt * math.cos(ta), p[1] + lt * math.sin(ta))])
         px, py = -math.sin(ang), math.cos(ang)                                 # perpendicular a los dedos
-        sep = 15 * g * min(1.0, L / 30)
+        sep = 12 * g * min(1.0, L / 26)
+        curl = -up * (0.12 + 0.45 * g)                                         # la punta se dobla hacia el lado opuesto al pulgar
         for k in (1, 0, -1) if up < 0 else (-1, 0, 1):                         # el de abajo queda atras
-            a = ang + (1 - g) * 0.62 * k
+            a = ang + (1 - g) * 0.55 * k
+            Lk = L * (1.0, 0.93, 0.86)[abs(k) + (k == -up)] if L > 20 else L   # medio mas largo, menique mas corto
             b0 = (p[0] + px * k * sep, p[1] + py * k * sep)
-            _dedo(d, b0, (b0[0] + L * math.cos(a), b0[1] + L * math.sin(a)))
+            kn = (b0[0] + 0.62 * Lk * math.cos(a), b0[1] + 0.62 * Lk * math.sin(a))
+            tip = (kn[0] + 0.38 * Lk * math.cos(a + curl), kn[1] + 0.38 * Lk * math.sin(a + curl))
+            _dedo(d, [b0, kn, tip])
     d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], fill=WHITE, outline=BLACK, width=6)
 
 def vaso(d, x, y, s=1.0, nivel=0.8, ola=0.0, gotas=()):
