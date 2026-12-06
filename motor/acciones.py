@@ -12,9 +12,9 @@ Ejemplo minimo (la misma receta sirve para cualquier objeto):
     rig = {"brazos": {"der": g.brazo(e)}, "objetos": [lambda d: vaso(d, *e["objeto"], 0.9)]}
 """
 import math
-from anim import ease, lerp, ik2, hombros
+from anim import ease, lerp, ik2, hombros, reposo_manos
 
-REPOSO = {"izq": (215, 610), "der": (385, 610)}   # manos en la pose "stand"
+REPOSO = reposo_manos()                          # manos en la pose "stand" (segun el cuerpo)
 CARA = (300, 300)                                   # centro de la cabeza en la capa
 
 

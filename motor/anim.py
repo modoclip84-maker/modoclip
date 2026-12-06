@@ -41,18 +41,49 @@ def _rot(p, c, ang):
     a = math.radians(ang); x, y = p[0] - c[0], p[1] - c[1]
     return (c[0] + x * math.cos(a) - y * math.sin(a), c[1] + x * math.sin(a) + y * math.cos(a))
 
-def cuerpo_xf(lean=0.0, bob=0.0):
-    """Transforma un punto del torso/cabeza: inclinacion alrededor de la cadera + hundimiento (bob, px hacia abajo)."""
+# Torso "panza": una sola forma (huevo) angosta arriba, mas ancha un poco por debajo de la mitad, base redonda.
+# Ancho = 45 % de la cabeza (256 px), alto ~1.9 veces el ancho, con un espacio chico debajo de la cabeza (termina en 428).
+T_TOP, T_BOT, T_HALF = 446, 666, 58          # 116 x 220 px (12 px debajo de la cabeza)
+_TK = T_HALF / 0.6305                        # 0.6305 = ancho maximo del perfil (0.55 + 0.18 v^1.3) * cos, al 57 %
+PIVOTE = (300, T_BOT - 8)                    # con panza el cuerpo se inclina desde la base (las piernas no se despegan)
+SH_Y = 490                                   # altura de los hombros (parte alta del torso)
+BRAZO_AFUERA = 24                            # con panza, los brazos de las poses fijas se abren para no pisar el torso
+
+def reposo_manos(body=None):
+    """Manos en la pose "stand" (izq, der de pantalla)."""
+    dx = BRAZO_AFUERA if (body or CUERPO) == "panza" else 0
+    return {"izq": (215 - dx, 610), "der": (385 + dx, 610)}
+
+def torso_half(y):
+    """Medio ancho del torso a la altura y (0 fuera del torso)."""
+    v = (y - T_TOP) / (T_BOT - T_TOP)
+    if not 0 <= v <= 1: return 0.0
+    return _TK * (0.55 + 0.18 * v ** 1.3) * math.sqrt(max(0.0, 1 - (2 * v - 1) ** 2))
+
+def torso_pts(n=72, ancho=1.0):
+    cy, ry = (T_TOP + T_BOT) / 2, (T_BOT - T_TOP) / 2
+    pts = []
+    for k in range(n):
+        a = 2 * math.pi * k / n; v = (1 + math.sin(a)) / 2
+        pts.append((300 + ancho * _TK * (0.55 + 0.18 * v ** 1.3) * math.cos(a), cy + ry * math.sin(a)))
+    return pts
+
+def cuerpo_xf(lean=0.0, bob=0.0, body=None):
+    """Transforma un punto del torso/cabeza: inclinacion (alrededor de la cadera, o de la base del torso con panza)
+    + hundimiento (bob, px hacia abajo; la parte de arriba baja mas: el torso se aplasta un poco)."""
+    piv = PIVOTE if (body or CUERPO) == "panza" else HIP
     def f(p):
-        q = _rot(p, HIP, lean)
+        q = _rot(p, piv, lean)
         k = (HIP[1] - p[1]) / (HIP[1] - 300)          # 0 en la cadera, 1 en el centro de la cabeza
         return (q[0], q[1] + bob * max(0.0, min(1.2, k)))
     return f
 
-def hombros(lean=0.0, bob=0.0):
-    """Hombros (izq, der de pantalla) en coordenadas de la capa, para el rig y para acciones.py."""
-    f = cuerpo_xf(lean, bob); s = f(SH)
-    return {"izq": (s[0] - 6, s[1]), "der": (s[0] + 6, s[1])}
+def hombros(lean=0.0, bob=0.0, body=None):
+    """Hombros (izq, der de pantalla) en coordenadas de la capa, para el rig y para acciones.py.
+    Con panza salen de los costados de la parte alta del torso."""
+    f = cuerpo_xf(lean, bob, body)
+    dx = torso_half(SH_Y) - 5 if (body or CUERPO) == "panza" else 6
+    return {"izq": f((300 - dx, SH_Y)), "der": f((300 + dx, SH_Y))}
 
 def ik2(s, t, l1=BRAZO[0], l2=BRAZO[1], codo="abajo", lado=0):
     """IK de dos huesos: devuelve (codo, mano). Si el objetivo queda lejos, la mano se queda en el alcance maximo.
@@ -182,7 +213,7 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
     lean, bob = R.get("lean", 0.0), R.get("bob", 0.0)
     if rig:
         bob += 2.0 * math.sin(t * 2.4)          # respiracion: todo el cuerpo de arriba acompaña
-    xf = cuerpo_xf(lean, bob)
+    xf = cuerpo_xf(lean, bob, body)
     im = Image.new("RGBA", (600, 900), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     hip, neck, sh = HIP, xf(NECK), xf(SH)
@@ -198,6 +229,10 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
     else:
         sw = math.sin(t * 6) * 8 if pose == "float" else 0
         legs = [((300, 620), (265 - sw, 700), (245 - sw, 785)), ((300, 620), (335 + sw, 700), (355 + sw, 785))]
+    if body == "panza":   # las piernas nacen en la base del torso y la acompañan cuando se inclina
+        base = [xf((300 - 20, T_BOT - 6)), xf((300 + 20, T_BOT - 6))]
+        legs = [(base[i], (b[0], b[1] if pose == "sit" else max(b[1], (base[i][1] + c[1]) / 2)), c)
+                for i, (a, b, c) in enumerate(legs)]
     if rig and bob:   # las rodillas absorben el peso
         legs = [(a, (b[0] + (b[0] - 300) * bob * 0.02, b[1] + bob * 0.4), c) for a, b, c in legs]
     for a, b, c in legs:
@@ -205,13 +240,13 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
         fx, fy = c
         d.polygon([(fx - 40, fy + 22), (fx + 40, fy + 22), (fx + 4, fy - 6)], fill=ORANGE, outline=BLACK, width=6)
     # torso
-    d.line([hip, neck], fill=BLACK, width=lw + 2)
-    if body == "panza":   # panza chica en la mitad baja: conserva la silueta de palito
-        br = 1 + (0.03 * math.sin(t * 2.4) if rig else 0)
-        bc = xf((300, 572)); rx, ry = 46 * br * (1 + bob * 0.006), 54 * br
-        bel = [_rot((bc[0] + rx * math.cos(a), bc[1] + ry * math.sin(a)), bc, lean) for a in (k * math.pi / 24 for k in range(48))]
-        d.polygon(bel, fill=WHITE, outline=BLACK, width=9)
-        d.arc([bc[0] - rx * 0.62, bc[1] - ry * 0.55, bc[0] + rx * 0.62, bc[1] + ry * 0.62], start=25, end=110, fill=(205, 208, 214), width=7)
+    if body == "panza":   # UNA sola forma: relleno blanco plano + contorno como el de la cabeza
+        br = 1 + (0.02 * math.sin(t * 2.4) if rig else 0)
+        tp = [xf(p) for p in torso_pts(ancho=br)]
+        d.polygon(tp, fill=WHITE)
+        d.line(tp + tp[:2], fill=BLACK, width=10, joint="curve")
+    else:
+        d.line([hip, neck], fill=BLACK, width=lw + 2)
     # brazos
     legacy = arm or {
         "stand": [((235, 540), (215, 610)), ((365, 540), (385, 610))],
@@ -227,6 +262,9 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
         "point": [((235, 540), (215, 610)), ((400, 470), (500, 440))],
         "jump": [((220, 450), (170, 360)), ((380, 450), (430, 360))],
     }.get(pose, [((235, 540), (215, 610)), ((365, 540), (385, 610))])
+    if body == "panza" and not arm:   # cada brazo se corre hacia su lado (sale del costado del torso)
+        sg = lambda p: 1 if p[0] >= 300 else -1
+        legacy = [((e[0] + sg(e) * BRAZO_AFUERA, e[1]), (h[0] + sg(e) * BRAZO_AFUERA, h[1])) for e, h in legacy]
     def head():
         hc = xf((300, 300)); o = (hc[0] - 300, hc[1] - 300)
         tilt = lean + R.get("cabeza", 0.0)
@@ -238,14 +276,16 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
         else:
             _cabeza(d, mouth, brow, glasses, bandage, o, f, R.get("asomar", 0.0), mir)
     if not rig:
+        hs = hombros(0.0, 0.0, body)
         for elbow, hand in legacy:
-            d.line([sh, elbow, hand], fill=BLACK, width=lw - 2, joint="curve")
+            s0 = sh if body != "panza" else hs["der" if elbow[0] >= 300 else "izq"]
+            d.line([s0, elbow, hand], fill=BLACK, width=lw - 2, joint="curve")
             mano(d, hand)
         head()
         return im
     # con rig: cabeza primero, despues brazos, objetos y manos (las manos pueden pasar delante de la cara)
     head(); d = ImageDraw.Draw(im)
-    hs = hombros(lean, bob); manos_ = []
+    hs = hombros(lean, bob, body); manos_ = []
     for lado, (elbow, hand) in zip(("izq", "der"), legacy):
         b = R.get("brazos", {}).get(lado)
         if b:
@@ -254,7 +294,8 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
             manos_.append((h, b.get("ang", 0.0), b.get("grip", 0.3), b.get("ancho", 34)))
         else:
             e, h = xf(elbow), xf(hand)
-            d.line([sh, e, h], fill=BLACK, width=lw - 2, joint="curve")
+            s0 = sh if body != "panza" else hs[lado]
+            d.line([s0, e, h], fill=BLACK, width=lw - 2, joint="curve")
             manos_.append((h, 0.0, None, 34))
     for fn in R.get("objetos", ()):
         fn(d)
