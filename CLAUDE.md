@@ -9,7 +9,8 @@ Repo **público**: nunca subir voces, audios, videos, claves ni `.env` (ver `.gi
 
 ## Identidad del pato (no cambiar nunca)
 - El pato se dibuja SOLO con `duck_layer` de `motor/anim.py`. En Remotion se usan sus PNG exportados (`herramientas/exportar_pato.py`), nunca un pato redibujado ni generado por IA.
-- Rasgos: cabeza blanca redonda, copete de 3 plumas, cejas gruesas, gafas negras con remaches dorados, pico naranja, cuerpo de palito, manos blancas, patas naranjas.
+- Rasgos: cabeza blanca redonda, copete de 3 plumas, cejas gruesas, gafas negras con remaches dorados, pico naranja, cuerpo de palito con panza chica (desde 2026-12-06; `PATO_CUERPO=palo` vuelve al original), manos blancas (con dedos solo cuando agarra algo), patas naranjas.
+- Para actuar (mirar, agarrar, sostener, temblar) usar `rig` de `duck_layer` y `motor/acciones.py`; la escena solo decide tiempos y parámetros (ver README).
 - Si se generan imágenes o video con IA (Runway, ElevenLabs, vidIQ), el pato no se genera: se compone encima el PNG oficial.
 
 ## Voz (no reemplazar sin prueba A/B aprobada por el dueño)

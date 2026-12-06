@@ -30,34 +30,162 @@ def lerp(a, b, t):
     return a + (b - a) * t
 
 # ------------------------------------------------------------------ duck
-CUERPO = _os.environ.get("PATO_CUERPO", "palo")   # "palo" (original) o "panza" (torso ovalado, en prueba)
+# Definicion UNICA del personaje. Todas las escenas (Shorts y estudio horizontal) dibujan al pato con duck_layer.
+# Cuerpo: "panza" (por defecto: palito + panza chica que respira) o "palo" (cuerpo original de linea).
+CUERPO = _os.environ.get("PATO_CUERPO", "panza")
+HIP, NECK, SH = (300, 620), (300, 440), (300, 478)
+BRAZO = (100, 100)          # largo de brazo y antebrazo del rig (alcance ~200 px en la capa)
 
-def torso_pts(cx=300, top=432, bot=636, rx=64, n=48):
-    """Silueta del torso: ovalo con forma de huevo (mas ancho abajo = panza suave)."""
-    cy, ry = (top + bot) / 2, (bot - top) / 2
-    pts = []
-    for k in range(n):
-        a = 2 * math.pi * k / n
-        v = (1 + math.sin(a)) / 2                    # 0 arriba, 1 abajo
-        w = rx * (0.80 + 0.30 * v ** 1.4)            # hombros suaves, panza redondeada
-        pts.append((cx + w * math.cos(a), cy + ry * math.sin(a)))
-    return pts
+def _rot(p, c, ang):
+    """Rota el punto p alrededor de c (ang en grados, positivo = horario en pantalla)."""
+    a = math.radians(ang); x, y = p[0] - c[0], p[1] - c[1]
+    return (c[0] + x * math.cos(a) - y * math.sin(a), c[1] + x * math.sin(a) + y * math.cos(a))
 
-def torso_half(y, top=432, bot=636, rx=64):
-    """Medio ancho del torso a la altura y (para enganchar brazos y piernas al borde)."""
-    cy, ry = (top + bot) / 2, (bot - top) / 2
-    s_ = max(-1.0, min(1.0, (y - cy) / ry)); v = (1 + s_) / 2
-    return rx * (0.80 + 0.30 * v ** 1.4) * math.sqrt(max(0.0, 1 - s_ * s_))
+def cuerpo_xf(lean=0.0, bob=0.0):
+    """Transforma un punto del torso/cabeza: inclinacion alrededor de la cadera + hundimiento (bob, px hacia abajo)."""
+    def f(p):
+        q = _rot(p, HIP, lean)
+        k = (HIP[1] - p[1]) / (HIP[1] - 300)          # 0 en la cadera, 1 en el centro de la cabeza
+        return (q[0], q[1] + bob * max(0.0, min(1.2, k)))
+    return f
 
-def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=False, arm=None, body=None):
+def hombros(lean=0.0, bob=0.0):
+    """Hombros (izq, der de pantalla) en coordenadas de la capa, para el rig y para acciones.py."""
+    f = cuerpo_xf(lean, bob); s = f(SH)
+    return {"izq": (s[0] - 6, s[1]), "der": (s[0] + 6, s[1])}
+
+def ik2(s, t, l1=BRAZO[0], l2=BRAZO[1], codo="abajo", lado=0):
+    """IK de dos huesos: devuelve (codo, mano). Si el objetivo queda lejos, la mano se queda en el alcance maximo.
+    El codo se ubica con una preferencia CONTINUA (cae hacia abajo, y hacia afuera si la mano va hacia su lado:
+    lado -1 izq / +1 der): nunca salta de un lado al otro entre cuadros. codo="arriba" invierte la preferencia."""
+    dx, dy = t[0] - s[0], t[1] - s[1]
+    dist = max(abs(l1 - l2) + 1e-3, min(l1 + l2 - 1e-3, math.hypot(dx, dy)))
+    a = math.atan2(dy, dx); ux, uy = math.cos(a), math.sin(a)
+    h_ = (s[0] + dist * ux, s[1] + dist * uy)
+    along = (l1 * l1 - l2 * l2 + dist * dist) / (2 * dist)
+    hgt = math.sqrt(max(0.0, l1 * l1 - along * along))
+    afuera = 0.9 * max(0.0, min(1.0, lado * dx / 60.0))                 # crece suave al ir hacia su lado
+    n = (lado * afuera, 1.0) if codo == "abajo" else (-lado * afuera, -1.0)
+    px, py = -uy, ux                                                     # perpendicular a hombro-mano
+    k = max(-1.0, min(1.0, 3.0 * (px * n[0] + py * n[1]) / math.hypot(*n)))
+    e = (s[0] + ux * along + px * hgt * k, s[1] + uy * along + py * hgt * k)
+    return e, h_
+
+def _curva(s, e, h, n=14):
+    """Curva suave (bezier cuadratica que pasa por el codo): brazos de goma, sin quiebre duro."""
+    c = (2 * e[0] - (s[0] + h[0]) / 2, 2 * e[1] - (s[1] + h[1]) / 2)
+    return [((1 - u) ** 2 * s[0] + 2 * (1 - u) * u * c[0] + u * u * h[0],
+             (1 - u) ** 2 * s[1] + 2 * (1 - u) * u * c[1] + u * u * h[1]) for u in (k / n for k in range(n + 1))]
+
+def _dedo(d, a, b, w=11):
+    for (col, ww) in ((BLACK, w + 10), (WHITE, w)):
+        d.line([a, b], fill=col, width=ww)
+        for p in (a, b):
+            d.ellipse([p[0] - ww / 2, p[1] - ww / 2, p[0] + ww / 2, p[1] + ww / 2], fill=col)
+
+def mano(d, p, ang=0.0, grip=None, ancho=34, r=17):
+    """Mano blanca redonda. grip=None: la mano original (sin dedos).
+    grip 0..1: 0 = abierta (3 dedos en abanico + pulgar), 1 = cerrada alrededor de algo de `ancho` px.
+    ang: direccion de los dedos en radianes (0 = hacia la derecha de la pantalla)."""
+    if grip is not None:
+        g = max(0.0, min(1.0, grip))
+        up = 1 if math.sin(ang + 1.4) < math.sin(ang - 1.4) else -1          # el pulgar siempre arriba
+        L = lerp(36, ancho, g)                                                 # ancho chico + grip 1 = puño (mano redonda)
+        ta = ang + up * (1.45 - 0.75 * g)
+        lt = min(27, 8 + 0.55 * L)
+        _dedo(d, p, (p[0] + lt * math.cos(ta), p[1] + lt * math.sin(ta)))
+        px, py = -math.sin(ang), math.cos(ang)                                 # perpendicular a los dedos
+        sep = 15 * g * min(1.0, L / 30)
+        for k in (1, 0, -1) if up < 0 else (-1, 0, 1):                         # el de abajo queda atras
+            a = ang + (1 - g) * 0.62 * k
+            b0 = (p[0] + px * k * sep, p[1] + py * k * sep)
+            _dedo(d, b0, (b0[0] + L * math.cos(a), b0[1] + L * math.sin(a)))
+    d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], fill=WHITE, outline=BLACK, width=6)
+
+def vaso(d, x, y, s=1.0, nivel=0.8, ola=0.0, gotas=()):
+    """Vaso lleno, centrado en (x,y). ola: inclinacion de la superficie del agua (rad); gotas: [(x,y), ...]."""
+    hw_t, hw_b, hh = 36 * s, 28 * s, 58 * s
+    top, bot = y - hh, y + hh
+    d.polygon([(x - hw_t, top), (x + hw_t, top), (x + hw_b, bot), (x - hw_b, bot)], fill=(226, 240, 250))
+    wy = bot - (bot - top) * nivel
+    def wx(yy): return hw_b + (hw_t - hw_b) * (bot - yy) / (bot - top)
+    k = math.tan(ola); yl, yr = wy - k * wx(wy), wy + k * wx(wy)
+    d.polygon([(x - wx(yl), yl), (x + wx(yr), yr), (x + hw_b, bot), (x - hw_b, bot)], fill=(105, 185, 240))
+    d.line([(x - wx(yl), yl), (x + wx(yr), yr)], fill=(200, 235, 255), width=int(5 * s))
+    d.line([(x - hw_t + 12 * s, top + 14 * s), (x - hw_b + 10 * s, bot - 18 * s)], fill=WHITE, width=int(7 * s))
+    d.polygon([(x - hw_t, top), (x + hw_t, top), (x + hw_b, bot), (x - hw_b, bot)], outline=BLACK, width=int(7 * s))
+    for gx, gy in gotas:
+        d.ellipse([gx - 7 * s, gy - 10 * s, gx + 7 * s, gy + 8 * s], fill=(105, 185, 240), outline=BLACK, width=3)
+
+def _cabeza(d, mouth, brow, glasses, bandage, o=(0, 0), f=(0, 0), asomar=0.0, mirar=(0.0, 0.0)):
+    """Cabeza del pato. o: desplazamiento de la cabeza; f: desplazamiento extra de la cara (giro);
+    asomar 0..1: las gafas bajan y se ven los ojos (mirando hacia `mirar`)."""
+    ox, oy = o; fx, fy = ox + f[0], oy + f[1]
+    cx, cy, r = 300 + ox, 300 + oy, 128
+    cf = 0.3 * f[0]
+    for (x0, x1, tipx, tipy) in [(250, 290, 245, 140), (280, 320, 300, 118), (310, 350, 355, 145)]:
+        d.polygon([(x0 + ox + cf, 200 + oy), (x1 + ox + cf, 200 + oy), (tipx + ox + cf, tipy + oy)], fill=WHITE, outline=BLACK, width=7)
+    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=WHITE, outline=BLACK, width=10)
+    d.rectangle([255 + ox + cf, 185 + oy, 345 + ox + cf, 205 + oy], fill=WHITE)
+    gy = 24 * asomar                                   # cuanto bajan las gafas
+    by = 222 - brow * 22 - 10 * asomar
+    d.line([(205 + fx, by + 10 + fy), (240 + fx, by - 4 + fy), (280 + fx, by + 4 + fy)], fill=BLACK, width=16, joint="curve")
+    d.line([(320 + fx, by + 4 + fy), (360 + fx, by - 4 + fy), (395 + fx, by + 10 + fy)], fill=BLACK, width=16, joint="curve")
+    if glasses and asomar > 0.02:                      # ojos que asoman por encima de las gafas
+        for ex in (245, 355):
+            ex += fx; ey = 262 + fy
+            d.ellipse([ex - 34, ey - 26, ex + 34, ey + 26], fill=WHITE, outline=BLACK, width=6)
+            pxx, pyy = ex + 14 * mirar[0], ey + 8 * mirar[1]
+            d.ellipse([pxx - 12, pyy - 13, pxx + 12, pyy + 13], fill=BLACK)
+            d.ellipse([pxx - 5, pyy - 9, pxx + 3, pyy - 1], fill=WHITE)
+    if glasses:
+        gx_, gy_ = fx, fy + gy
+        d.rounded_rectangle([198 + gx_, 246 + gy_, 292 + gx_, 306 + gy_], radius=18, fill=BLACK)
+        d.rounded_rectangle([308 + gx_, 246 + gy_, 402 + gx_, 306 + gy_], radius=18, fill=BLACK)
+        d.rectangle([288 + gx_, 254 + gy_, 312 + gx_, 266 + gy_], fill=BLACK)
+        d.line([(212 + gx_, 258 + gy_), (240 + gx_, 258 + gy_)], fill=(90, 90, 100), width=6)
+        d.line([(322 + gx_, 258 + gy_), (350 + gx_, 258 + gy_)], fill=(90, 90, 100), width=6)
+        d.ellipse([200 + gx_, 248 + gy_, 210 + gx_, 258 + gy_], fill=(214, 175, 80))
+        d.ellipse([390 + gx_, 248 + gy_, 400 + gx_, 258 + gy_], fill=(214, 175, 80))
+    else:
+        for ex in (245, 355):
+            ex += fx
+            d.ellipse([ex - 40, 236 + fy, ex + 40, 316 + fy], fill=WHITE, outline=BLACK, width=6)
+            d.ellipse([ex - 20, 256 + fy, ex + 20, 300 + fy], fill=(90, 55, 30))
+            d.ellipse([ex - 10, 268 + fy, ex + 8, 290 + fy], fill=BLACK)
+            d.ellipse([ex - 4, 262 + fy, ex + 6, 272 + fy], fill=WHITE)
+    if mouth > 0.05:
+        o_ = int(mouth * 55)
+        d.ellipse([228 + fx, 300 + fy, 372 + fx, 352 + fy], fill=ORANGE, outline=BLACK, width=7)
+        d.ellipse([250 + fx, 330 + fy, 350 + fx, 350 + o_ + 20 + fy], fill=(150, 30, 40), outline=BLACK, width=6)
+        d.ellipse([272 + fx, 345 + o_ + fy, 328 + fx, 358 + o_ + 8 + fy], fill=(240, 110, 120))
+        d.ellipse([240 + fx, 340 + o_ + fy, 360 + fx, 385 + o_ + fy], fill=ORANGE, outline=BLACK, width=7)
+    else:
+        d.ellipse([226 + fx, 304 + fy, 374 + fx, 378 + fy], fill=ORANGE, outline=BLACK, width=7)
+        d.arc([246 + fx, 318 + fy, 354 + fx, 352 + fy], start=20, end=160, fill=BLACK, width=6)
+    if bandage:
+        d.line([(340 + ox, 190 + oy), (410 + ox, 240 + oy)], fill=(235, 215, 180), width=26)
+        d.line([(362 + ox, 200 + oy), (388 + ox, 232 + oy)], fill=(200, 60, 60), width=6)
+        d.line([(355 + ox, 222 + oy), (395 + ox, 210 + oy)], fill=(200, 60, 60), width=6)
+
+def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=False, arm=None, body=None, rig=None):
     """Devuelve una capa RGBA 600x900 con el pato. Cadera en (300,620).
-    body: "palo" (cuerpo original de linea) o "panza" (torso ovalado); por defecto CUERPO."""
+    body: "panza" (palito + panza chica) o "palo" (original); por defecto CUERPO (env PATO_CUERPO).
+    rig (opcional, para actuar; ver acciones.py): dict con
+      lean (grados, + = se inclina a la derecha de pantalla), bob (px, hundimiento por peso),
+      cabeza (grados extra de la cabeza), mirar (x,y en -1..1: gira la cara), asomar (0..1: ojos sobre las gafas),
+      brazos {"izq"|"der": {"mano": (x,y), "grip": 0..1, "ang": rad, "ancho": px, "codo": "abajo"|"arriba"}},
+      objetos [funcion(d)]: se dibujan detras de las manos (por ejemplo un vaso agarrado).
+    Sin rig el dibujo es el de siempre."""
     body = body or CUERPO
+    R = rig or {}
+    lean, bob = R.get("lean", 0.0), R.get("bob", 0.0)
+    if rig:
+        bob += 2.0 * math.sin(t * 2.4)          # respiracion: todo el cuerpo de arriba acompaña
+    xf = cuerpo_xf(lean, bob)
     im = Image.new("RGBA", (600, 900), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    hip = (300, 620)
-    neck = (300, 440)
-    sh = (300, 478)
+    hip, neck, sh = HIP, xf(NECK), xf(SH)
     lw = 16
     # piernas
     if pose == "sit":
@@ -70,21 +198,22 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
     else:
         sw = math.sin(t * 6) * 8 if pose == "float" else 0
         legs = [((300, 620), (265 - sw, 700), (245 - sw, 785)), ((300, 620), (335 + sw, 700), (355 + sw, 785))]
-    if body == "panza":
-        legs = [((278, 600), legs[0][1], legs[0][2]), ((322, 600), legs[1][1], legs[1][2])]
+    if rig and bob:   # las rodillas absorben el peso
+        legs = [(a, (b[0] + (b[0] - 300) * bob * 0.02, b[1] + bob * 0.4), c) for a, b, c in legs]
     for a, b, c in legs:
         d.line([a, b, c], fill=BLACK, width=lw, joint="curve")
         fx, fy = c
         d.polygon([(fx - 40, fy + 22), (fx + 40, fy + 22), (fx + 4, fy - 6)], fill=ORANGE, outline=BLACK, width=6)
     # torso
-    if body == "panza":
-        d.polygon(torso_pts(), fill=(222, 224, 228))                         # sombra suave = volumen
-        d.polygon(torso_pts(cx=294, top=436, bot=626, rx=58), fill=WHITE)    # luz arriba-izquierda
-        d.polygon(torso_pts(), outline=BLACK, width=10)
-    else:
-        d.line([hip, neck], fill=BLACK, width=lw + 2)
+    d.line([hip, neck], fill=BLACK, width=lw + 2)
+    if body == "panza":   # panza chica en la mitad baja: conserva la silueta de palito
+        br = 1 + (0.03 * math.sin(t * 2.4) if rig else 0)
+        bc = xf((300, 572)); rx, ry = 46 * br * (1 + bob * 0.006), 54 * br
+        bel = [_rot((bc[0] + rx * math.cos(a), bc[1] + ry * math.sin(a)), bc, lean) for a in (k * math.pi / 24 for k in range(48))]
+        d.polygon(bel, fill=WHITE, outline=BLACK, width=9)
+        d.arc([bc[0] - rx * 0.62, bc[1] - ry * 0.55, bc[0] + rx * 0.62, bc[1] + ry * 0.62], start=25, end=110, fill=(205, 208, 214), width=7)
     # brazos
-    arms = arm or {
+    legacy = arm or {
         "stand": [((235, 540), (215, 610)), ((365, 540), (385, 610))],
         "press": [((240, 520), (190, 470)), ((380, 500), (470, 430))],
         "thumbs": [((235, 540), (215, 610)), ((380, 470), (420, 380))],
@@ -98,53 +227,39 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
         "point": [((235, 540), (215, 610)), ((400, 470), (500, 440))],
         "jump": [((220, 450), (170, 360)), ((380, 450), (430, 360))],
     }.get(pose, [((235, 540), (215, 610)), ((365, 540), (385, 610))])
-    for elbow, hand in arms:
-        s0 = sh
-        if body == "panza":   # hombro en el borde del torso, del lado hacia donde va el codo
-            s0 = (300 + (1 if elbow[0] >= 300 else -1) * (torso_half(484) - 4), 484)
-        d.line([s0, elbow, hand], fill=BLACK, width=lw - 2, joint="curve")
-        d.ellipse([hand[0] - 17, hand[1] - 17, hand[0] + 17, hand[1] + 17], fill=WHITE, outline=BLACK, width=6)
-    # cabeza
-    cx, cy, r = 300, 300, 128
-    # copete
-    for (x0, x1, tipx, tipy) in [(250, 290, 245, 140), (280, 320, 300, 118), (310, 350, 355, 145)]:
-        d.polygon([(x0, 200), (x1, 200), (tipx, tipy)], fill=WHITE, outline=BLACK, width=7)
-    d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=WHITE, outline=BLACK, width=10)
-    # tapa base del copete dentro de la cabeza
-    d.rectangle([255, 185, 345, 205], fill=WHITE)
-    # cejas
-    by = 222 - brow * 22
-    d.line([(205, by + 10), (240, by - 4), (280, by + 4)], fill=BLACK, width=16, joint="curve")
-    d.line([(320, by + 4), (360, by - 4), (395, by + 10)], fill=BLACK, width=16, joint="curve")
-    # ojos / gafas
-    if glasses:
-        d.rounded_rectangle([198, 246, 292, 306], radius=18, fill=BLACK)
-        d.rounded_rectangle([308, 246, 402, 306], radius=18, fill=BLACK)
-        d.rectangle([288, 254, 312, 266], fill=BLACK)
-        d.line([(212, 258), (240, 258)], fill=(90, 90, 100), width=6)   # brillo
-        d.line([(322, 258), (350, 258)], fill=(90, 90, 100), width=6)
-        d.ellipse([200, 248, 210, 258], fill=(214, 175, 80))
-        d.ellipse([390, 248, 400, 258], fill=(214, 175, 80))
-    else:
-        for ex in (245, 355):
-            d.ellipse([ex - 40, 236, ex + 40, 316], fill=WHITE, outline=BLACK, width=6)
-            d.ellipse([ex - 20, 256, ex + 20, 300], fill=(90, 55, 30))
-            d.ellipse([ex - 10, 268, ex + 8, 290], fill=BLACK)
-            d.ellipse([ex - 4, 262, ex + 6, 272], fill=WHITE)
-    # pico
-    if mouth > 0.05:
-        o = int(mouth * 55)
-        d.ellipse([228, 300, 372, 352], fill=ORANGE, outline=BLACK, width=7)
-        d.ellipse([250, 330, 350, 350 + o + 20], fill=(150, 30, 40), outline=BLACK, width=6)
-        d.ellipse([272, 345 + o, 328, 358 + o + 8], fill=(240, 110, 120))
-        d.ellipse([240, 340 + o, 360, 385 + o], fill=ORANGE, outline=BLACK, width=7)
-    else:
-        d.ellipse([226, 304, 374, 378], fill=ORANGE, outline=BLACK, width=7)
-        d.arc([246, 318, 354, 352], start=20, end=160, fill=BLACK, width=6)
-    if bandage:
-        d.line([(340, 190), (410, 240)], fill=(235, 215, 180), width=26)
-        d.line([(362, 200), (388, 232)], fill=(200, 60, 60), width=6)
-        d.line([(355, 222), (395, 210)], fill=(200, 60, 60), width=6)
+    def head():
+        hc = xf((300, 300)); o = (hc[0] - 300, hc[1] - 300)
+        tilt = lean + R.get("cabeza", 0.0)
+        mir = R.get("mirar", (0.0, 0.0)); f = (34 * mir[0], 16 * mir[1])
+        if rig and abs(tilt) > 0.05:
+            hl = Image.new("RGBA", (600, 900), (0, 0, 0, 0))
+            _cabeza(ImageDraw.Draw(hl), mouth, brow, glasses, bandage, o, f, R.get("asomar", 0.0), mir)
+            im.alpha_composite(hl.rotate(-tilt, resample=Image.BICUBIC, center=neck))
+        else:
+            _cabeza(d, mouth, brow, glasses, bandage, o, f, R.get("asomar", 0.0), mir)
+    if not rig:
+        for elbow, hand in legacy:
+            d.line([sh, elbow, hand], fill=BLACK, width=lw - 2, joint="curve")
+            mano(d, hand)
+        head()
+        return im
+    # con rig: cabeza primero, despues brazos, objetos y manos (las manos pueden pasar delante de la cara)
+    head(); d = ImageDraw.Draw(im)
+    hs = hombros(lean, bob); manos_ = []
+    for lado, (elbow, hand) in zip(("izq", "der"), legacy):
+        b = R.get("brazos", {}).get(lado)
+        if b:
+            e, h = ik2(hs[lado], b["mano"], codo=b.get("codo", "abajo"), lado=-1 if lado == "izq" else 1)
+            d.line(_curva(hs[lado], e, h), fill=BLACK, width=lw - 2, joint="curve")
+            manos_.append((h, b.get("ang", 0.0), b.get("grip", 0.3), b.get("ancho", 34)))
+        else:
+            e, h = xf(elbow), xf(hand)
+            d.line([sh, e, h], fill=BLACK, width=lw - 2, joint="curve")
+            manos_.append((h, 0.0, None, 34))
+    for fn in R.get("objetos", ()):
+        fn(d)
+    for h, ang, g, an in manos_:
+        mano(d, h, ang, g, an)
     return im
 
 def paste(canvas, layer, x, y, scale=1.0, rot=0.0):

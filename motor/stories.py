@@ -75,9 +75,12 @@ def zz(d, x, y, t):
         ctext(d, "Z", y - ph * 160 - k * 10, 60 + k * 20, fill=WHITE, stroke=6, x=x + ph * 80 + k * 30)
 
 # ---------------------------------------------------------------- historias
-def S(text, fn, ev=(), quiet=False):
-    """text: palabras entre *asteriscos* salen en amarillo. quiet=True corta la base ritmica (silencio antes de un giro)."""
-    return {"text": text, "fn": fn, "ev": ev, "quiet": quiet}
+def S(text, fn, ev=(), quiet=False, dur=None):
+    """text: palabras entre *asteriscos* salen en amarillo. quiet=True corta la base ritmica (silencio antes de un giro).
+    dur: duracion minima de la escena en s (actuacion despues de la frase); si la frase es mas corta se agrega silencio."""
+    return {"text": text, "fn": fn, "ev": ev, "quiet": quiet, "dur": dur}
+
+ESCENA = {"i": 0, "palabras": None}   # escena en curso: indice y tiempos por palabra (para sincronizar la actuacion)
 
 SUB_Y = 1395   # banda de subtitulos: debajo del pato (cadera ~1200) y arriba de la interfaz de Shorts
 def draw_sub(im, t):
@@ -506,9 +509,83 @@ HERENCIA = [
 ]
 
 
+# ---- PRUEBA: pulso impecable (rig: mirar, alcanzar, agarrar, sostener, temblar, sujetar la muneca)
+from anim import vaso
+from acciones import Agarre, claves, mirar_a, temblor, boca, muneca, tramo
+
+def cocina():
+    im = room((250, 226, 190), (255, 242, 220), floor=(150, 110, 80)); d = ImageDraw.Draw(im)
+    for y in range(760, FLOOR, 90):                     # azulejos detras de la mesada
+        d.line([(0, y), (W, y)], fill=(225, 205, 170), width=4)
+    d.rectangle([90, 230, 450, 560], fill=(170, 215, 245), outline=BLACK, width=10)   # ventana
+    d.line([(270, 230), (270, 560)], fill=BLACK, width=8); d.line([(90, 395), (450, 395)], fill=BLACK, width=8)
+    return im
+COCINA = cocina()
+
+PX, PY, PS = 400, 1210, 1.55             # cadera del pato en pantalla y escala
+VASO = (505, 548)                        # vaso apoyado (coordenadas de la capa del pato)
+def a_pantalla(p): return (PX + (p[0] - 300) * PS, PY + (p[1] - 620) * PS)
+def encuadre(z, p):                      # camara: zoom z centrado en el punto p de la pantalla
+    zw, zh = W / z, H / z
+    return z, (p[0] - zw / 2) / max(1, W - zw), (p[1] - zh / 2) / max(1, H - zh)
+
+def pulso(im, d, t, D):
+    """Actuacion de la escena: todo lo que es decision (tiempos, mano, velocidad, dudas) vive aca."""
+    pal = ESCENA["palabras"]; fin_frase = 0.10 + (pal[-1][1] if pal else 1.2)   # 0.10 = LEAD de armar_voz
+    t_alc = fin_frase + 0.2                                         # la mano sale apenas termina de alardear
+    vaso_der = Agarre("der", VASO, inicio=t_alc, alcance=0.45, duda=0.0, cierre=0.1,
+                      toma=(-45, 4), ang=0.0, ancho=68, levantar_en=t_alc + 0.6, levantar=0.55, destino=(420, 446))
+    t_tiembla, t_nota = t_alc + 1.35, t_alc + 1.65                   # empieza a temblar / lo descubre
+    t_suj = t_nota + 0.85                                           # despues de la pausa: la otra mano
+    amp = 5.5 * tramo(t, t_tiembla, 0.35) + 2.0 * tramo(t, t_nota, 0.6)
+    tb = temblor(t, amp)
+    e = vaso_der.estado(t, extra=tb)
+    # torso: se inclina hacia el vaso al estirarse y compensa el peso al levantarlo
+    lean = claves(t, [(0, -2.5), (t_alc - 0.1, -2.5), (t_alc + 0.35, 4.0), (t_alc + 0.6, 2.0), (t_suj, 1.0), (t_suj + 0.4, 3.0)])
+    lean -= 4.0 * e["peso"]; bob = 9.0 * e["peso"]
+    # mirada: el vaso -> (lo levanta) camara, canchero -> el vaso de golpe (descubre) -> camara, disimulando
+    ojo_vaso = mirar_a(e["objeto"])
+    mir = claves(t, [(0, mirar_a(VASO, 0.85)), (fin_frase, mirar_a(VASO, 0.85)), (t_alc - 0.15, mirar_a(VASO)),
+                     (t_alc + 1.0, mirar_a(VASO)), (t_alc + 1.25, (0.05, 0.05)), (t_nota, (0.05, 0.05)),
+                     (t_nota + 0.12, ojo_vaso), (t_suj + 0.7, ojo_vaso), (t_suj + 1.05, (-0.05, 0.0))])
+    asomar = claves(t, [(t_nota, 0.0), (t_nota + 0.12, 1.0), (t_suj + 0.7, 1.0), (t_suj + 1.0, 0.0)])
+    brow = claves(t, [(0, 0.9), (fin_frase, 0.9), (t_alc + 1.25, 1.0), (t_nota, 1.0), (t_nota + 0.1, -0.3),
+                      (t_suj + 0.7, -0.3), (t_suj + 1.0, 0.75)])
+    cabeza = claves(t, [(0, 0), (0.45, -4), (0.75, 3), (fin_frase, 0), (t_nota, 0), (t_nota + 0.1, 5), (t_suj + 0.7, 5), (t_suj + 1.05, -3)])
+    brazos = {"der": Agarre.brazo(e)}
+    if t >= t_suj - 0.05:   # la otra mano va a la muneca que tiembla (objetivo en movimiento)
+        mu = lambda tt: muneca(vaso_der.estado(tt, extra=temblor(tt, amp))["mano"], "der", lean, bob)
+        suj = Agarre("izq", mu, inicio=t_suj, alcance=0.4, cierre=0.1, toma=(0, -16), ang=math.pi / 2 + 0.15, ancho=30)
+        brazos["izq"] = Agarre.brazo(suj.estado(t))
+    # agua: se inclina con el temblor y salpica gotas
+    v_prev = temblor(t - 1 / FPS, amp)[0]
+    ola = max(-0.35, min(0.35, (tb[0] - v_prev) * 0.06))
+    vx, vy = e["objeto"]; gotas = []
+    for k, tg in enumerate((t_nota + 0.25, t_nota + 0.6, t_suj + 0.55, t_suj + 1.2)):
+        u = t - tg
+        if 0 <= u < 0.55:
+            sx = (1 if k % 2 else -1)
+            gotas.append((vx + sx * (30 + 90 * u), vy - 52 + (-160 * u + 700 * u * u)))
+    rig = dict(lean=lean, bob=bob, mirar=mir, asomar=asomar, cabeza=cabeza, brazos=brazos,
+               objetos=[lambda d_: vaso(d_, vx, vy, 0.9, nivel=0.82, ola=ola, gotas=gotas)])
+    im.alpha_composite(COCINA); d = ImageDraw.Draw(im)
+    top = a_pantalla((0, 600))[1]                                   # mesa a la altura del vaso apoyado
+    d.rectangle([560, top, W + 20, top + 44], fill=(170, 115, 70), outline=BLACK, width=9)
+    d.rectangle([980, top + 44, 1012, FLOOR], fill=(150, 100, 60), outline=BLACK, width=7)
+    d.ellipse([PX - 160, PY + 278, PX + 160, PY + 312], fill=(120, 85, 60))   # sombra
+    paste(im, duck_layer("stand", mouth=boca(t, pal, 0.10), brow=brow, t=t, rig=rig), PX, PY, PS)
+    # camara: plano medio que se cierra en el descubrimiento; cara, manos y vaso siempre en cuadro
+    z = claves(t, [(0, 1.08), (t_alc, 1.14), (t_nota, 1.18), (t_nota + 0.15, 1.32), (D, 1.36)])
+    foco = claves(t, [(0, (560, 1000)), (t_nota, (560, 960)), (t_nota + 0.15, (520, 880)), (D, (515, 870))])
+    return encuadre(z, foco) + (0,)
+
+PULSO = [S("Tengo un pulso *impecable.*", pulso, [("pop", 0.33), ("cricket", 0.8)], quiet=True, dur=6.1)]
+
+
 STORIES = {"saltar": ("Pato Clip - Todos saltamos", SALTO), "uruguay": ("Pato Clip - Todos a Uruguay", URUGUAYS),
            "dormir": ("Pato Clip - Nunca dormir", DORMIR),
-           "herencia": ("Pato Clip - 100 millones en 24 horas", HERENCIA, herencia_hud)}
+           "herencia": ("Pato Clip - 100 millones en 24 horas", HERENCIA, herencia_hud),
+           "pulso": ("Pato Clip - Pulso impecable (prueba)", PULSO)}
 
 # ---------------------------------------------------------------- timing / subs
 def plan(scenes):
@@ -623,37 +700,75 @@ def plan_bounds(scenes, audio, bfile):
     assert len(b) == len(scenes), f"{len(b)} frases vs {len(scenes)} escenas"
     return [(x[0], x[1], sc) for x, sc in zip(b, scenes)], b[-1][1]
 
-def render(key, audio=None, out_dir=".", bounds=None):
+def alargar(timeline, total, audio):
+    """Escenas con dur minima: corre las siguientes y mete silencio en la voz para no desincronizar."""
+    out, shift, pads = [], 0.0, []
+    for a, b, sc in timeline:
+        extra = max(0.0, (sc.get("dur") or 0) - (b - a))
+        out.append((a + shift, b + shift + extra, sc))
+        if extra: pads.append((b, extra))
+        shift += extra
+    if not pads or not audio:
+        return out, total + shift, audio
+    with wave.open(audio) as f:
+        p = f.getparams(); raw = np.frombuffer(f.readframes(p.nframes), np.int16).reshape(-1, p.nchannels)
+    parts, prev = [], 0
+    for b, extra in pads:
+        cut = min(len(raw), int(b * p.framerate)); parts += [raw[prev:cut], np.zeros((int(extra * p.framerate), p.nchannels), np.int16)]; prev = cut
+    parts.append(raw[prev:])
+    padded = audio.rsplit(".", 1)[0] + "_alargada.wav"
+    with wave.open(padded, "wb") as f:
+        f.setnchannels(p.nchannels); f.setsampwidth(2); f.setframerate(p.framerate); f.writeframes(np.concatenate(parts).tobytes())
+    return out, total + shift, padded
+
+def render(key, audio=None, out_dir=".", bounds=None, solo=None, fotos=None):
+    """solo: indices de escenas a renderizar (previsualizacion sin el episodio entero).
+    fotos: tiempos (s) en los que se guardan PNG en vez de video (control de calidad rapido)."""
+    global WORDT
     entry = STORIES[key]; title, scenes = entry[0], entry[1]
     hud = entry[2] if len(entry) > 2 else None
+    if solo is not None and audio:
+        raise SystemExit("--solo es para previsualizar sin voz; con voz se renderiza la historia entera")
+    if solo is not None:
+        scenes = [scenes[i] for i in solo]; title += " - escenas " + ",".join(map(str, solo))
     if audio and bounds: timeline, total = plan_bounds(scenes, audio, bounds)
     elif audio: timeline, total = plan_audio(scenes, audio)
     else: timeline, total = plan(scenes)
+    timeline, total, audio = alargar(timeline, total, audio)
     chunks = []; events = []
     for n, (a, b, sc) in enumerate(timeline):
-        chunks += chunks_for(a, b, sc["text"], WORDT[n] if WORDT else None)
+        cs = chunks_for(a, b, sc["text"], WORDT[n] if WORDT else None)
+        if sc.get("dur") and WORDT and WORDT[n]:      # escena alargada: el subtitulo se va cuando termina la frase
+            c = cs[-1]; cs[-1] = (c[0], min(c[1], a + 0.1 + WORDT[n][-1][1] + 0.45), c[2], c[3])
+        chunks += cs
         events.append(("whoosh", max(0, a - 0.15), 0.5))
         for name, f in sc["ev"]:
             events.append((name, a + f * (b - a), 1.0))
     anim.CHUNKS = chunks
-    nf = int(total * FPS)
-    vid = f"{out_dir}/{key}_v.mp4"
-    p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
-                          "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
-                          "-pix_fmt", "yuv420p", vid], stdin=subprocess.PIPE)
-    for i in range(nf):
-        t = i / FPS
+    def cuadro(t):
         a, b, sc = next(((a, b, s) for a, b, s in timeline if a <= t < b), timeline[-1])
+        n = timeline.index((a, b, sc)); ESCENA.update(i=n, palabras=WORDT[n] if WORDT else None)
         tl = min(t - a, b - a)
         im = Image.new("RGBA", (W, H), (0, 0, 0, 255)); d = ImageDraw.Draw(im)
         z, cx, cy, shake = sc["fn"](im, d, tl, b - a)
         im = camera(im, z, cx, cy, shake=shake, t=t)
         if 0 <= tl < 0.08 and a > 0:
             im.alpha_composite(Image.new("RGBA", (W, H), (255, 255, 255, 150)))
-        if hud: hud(im, t, timeline.index((a, b, sc)), tl, b - a)
+        if hud: hud(im, t, n, tl, b - a)
         draw_sub(im, t)
         ImageDraw.Draw(im).text((40, 60), "MODO CLIP", font=F(52), fill=CYAN, stroke_width=5, stroke_fill=BLACK)
-        p.stdin.write(im.convert("RGB").tobytes())
+        return im.convert("RGB")
+    if fotos:
+        for t in fotos:
+            cuadro(t).save(f"{out_dir}/{key}_{t:05.2f}.png"); print("foto", f"{out_dir}/{key}_{t:05.2f}.png")
+        return
+    nf = int(total * FPS)
+    vid = f"{out_dir}/{key}_v.mp4"
+    p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}",
+                          "-r", str(FPS), "-i", "-", "-c:v", "libx264", "-preset", "veryfast", "-crf", "20",
+                          "-pix_fmt", "yuv420p", vid], stdin=subprocess.PIPE)
+    for i in range(nf):
+        p.stdin.write(cuadro(i / FPS).tobytes())
     p.stdin.close(); p.wait()
     fx = synth(events, total, [(a, b) for a, b, sc in timeline if sc.get("quiet")])
     wav = f"{out_dir}/{key}_a.wav"
@@ -670,9 +785,13 @@ def render(key, audio=None, out_dir=".", bounds=None):
     print("ok", final, round(total, 1))
 
 if __name__ == "__main__":
-    # uso: python3 stories.py <clave> [--audio voz.mp3] [--out carpeta]
+    # uso: python3 stories.py <clave> [--audio voz.wav --bounds voz.bounds.json] [--out carpeta]
+    #      previsualizar escenas sueltas sin voz: --solo 3,4     fotogramas de control: --fotos 1.5,2.0
     import argparse
     ap = argparse.ArgumentParser(); ap.add_argument("keys", nargs="*"); ap.add_argument("--audio"); ap.add_argument("--bounds"); ap.add_argument("--out", default=".")
+    ap.add_argument("--solo"); ap.add_argument("--fotos")
     a = ap.parse_args(ARGS)
+    solo = [int(x) for x in a.solo.split(",")] if a.solo else None
+    fotos = [float(x) for x in a.fotos.split(",")] if a.fotos else None
     for k in a.keys or list(STORIES):
-        render(k, a.audio, a.out, a.bounds)
+        render(k, a.audio, a.out, a.bounds, solo, fotos)
