@@ -335,3 +335,84 @@ class Lanzamiento:
             p = (lerp(a[0], b[0], f), lerp(a[1], b[1], f) - self.alt * 4 * f * (1 - f))
             return dict(mano=m, ang=-0.2, dedos=ab, lean=lean, objeto=p, rot=720 * f)
         return dict(mano=m, ang=-0.2 if k < 1 else 1.57, dedos=ab, lean=lean, objeto=None, rot=0.0)
+
+
+# ------------------------------------------------------------------ caminar
+class Caminata:
+    """Caminar de costado mirando a camara: un pie se adelanta, el peso pasa, el otro lo alcanza.
+    Los pies apoyados quedan clavados en el piso (no patinan): solo se mueve el pie que esta en el aire.
+    desde, hasta: x de la cadera en PANTALLA. escala: px de pantalla por px de la capa (el PS de la escena).
+    inicio: cuando arranca. paso: largo maximo de cada ciclo (px de capa). t_paso: segundos por pie.
+    alto: cuanto levanta el pie (px de capa). balanceo: 0..1.5 cuanto se mece el cuerpo hacia el pie de apoyo.
+    estado(t) -> x (pantalla), rig parcial (pies, pies_giro, bob, lean, cabeza, brazos, copete) y andando (0..1).
+    pisadas: tiempos en que un pie toca el piso (para el sonido)."""
+    PIE = {"izq": -55.0, "der": 55.0}
+    Y = 785.0
+
+    def __init__(self, desde, hasta, inicio, escala=1.0, paso=80, t_paso=0.26, alto=34, balanceo=1.0):
+        self.x0, self.t0, self.k, self.tp, self.alto, self.bal = desde, inicio, escala, t_paso, alto, balanceo
+        dist = abs(hasta - desde) / escala
+        self.dir = 1 if hasta >= desde else -1
+        self.ciclos = max(1, math.ceil(dist / paso))
+        self.s = dist / self.ciclos
+        self.medios = 2 * self.ciclos
+        self.fin = inicio + self.medios * t_paso
+        self.guia = "der" if self.dir > 0 else "izq"          # el pie del lado hacia donde va sale primero
+        self.otro = "izq" if self.guia == "der" else "der"
+        self.pisadas = [inicio + (j + 1) * t_paso for j in range(self.medios)]
+
+    def _avance(self, t):
+        """(medio paso j, fase u 0..1) o None si esta quieto."""
+        if t < self.t0 or t >= self.fin:
+            return None
+        v = (t - self.t0) / self.tp
+        return int(v), v - int(v)
+
+    def estado(self, t):
+        a = self._avance(t)
+        quieto = a is None
+        j, u = a if a else ((self.medios, 0.0) if t >= self.fin else (0, 0.0))
+        c, par = j // 2, j % 2 == 0
+        # cuerpo: viaja mas durante el paso del pie guia (los pies se abren) y se centra cuando llega el otro
+        if quieto:
+            cuerpo = float(self.ciclos if t >= self.fin else 0)
+        else:
+            cuerpo = c + (0.6 * ease(u) if par else 0.6 + 0.4 * ease(u))
+        bw = self.dir * self.s * cuerpo
+        # pies en el "mundo" (capa, con signo): cada pie avanza un ciclo entero cuando le toca
+        pies, giro = {}, {}
+        for lado in ("izq", "der"):
+            mueve = (lado == self.guia) == par and not quieto
+            if quieto:
+                hechos = self.ciclos if t >= self.fin else 0
+            elif lado == self.guia:
+                hechos = c + (0 if par else 1)
+            else:
+                hechos = c
+            w = self.PIE[lado] + self.dir * self.s * (hechos + (ease(u) if mueve else 0.0))
+            lev = self.alto * math.sin(math.pi * u) if mueve else 0.0
+            pies[lado] = (300 + w - bw, self.Y - lev)
+            giro[lado] = self.dir * 14 * math.sin(math.pi * u) if mueve else 0.0
+        # peso: baja al apoyar, sube en el paso; se mece hacia el pie que sostiene; la cabeza compensa
+        if quieto:
+            dt = t - self.fin
+            asienta = 7 * math.exp(-7 * dt) * math.cos(12 * dt) if t >= self.fin else 0.0
+            bob, sway, andando = asienta, 0.0, 0.0
+        else:
+            bob = 4 - 10 * math.sin(math.pi * u)
+            apoyo = -1 if ((self.guia == "der") == par) else 1   # lado del pie de apoyo (-1 izq, +1 der)
+            sway = self.bal * 4.0 * apoyo * math.sin(math.pi * u)
+            andando = min(1.0, (t - self.t0) / 0.2, (self.fin - t) / 0.2)
+        lean = sway + self.dir * 2.5 * andando
+        # brazos: se balancean alternados, relajados
+        ph = math.pi * ((j + u) if not quieto else 0.0)
+        brazos = {}
+        for n, lado in enumerate(("izq", "der")):
+            sgn = 1 if n == 0 else -1
+            sw = math.sin(ph) * sgn * andando
+            x0, y0 = REPOSO[lado]
+            brazos[lado] = {"mano": (x0 + self.dir * 16 * sw, y0 - 14 * abs(sw) - 4 * andando), "ang": 1.57 - 0.3 * self.dir * sw,
+                            "dedos": GESTOS["relajada"]}
+        return dict(x=self.x0 + bw * self.k, pies=pies, pies_giro=giro, bob=bob, lean=lean, cabeza=-0.6 * sway,
+                    brazos=brazos, copete=-self.dir * 9 * andando - 1.5 * sway, copete_esc=1.0 + 0.012 * bob,
+                    andando=andando)

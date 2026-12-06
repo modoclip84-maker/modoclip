@@ -5,6 +5,17 @@ demostrativo de 5 s (1920x1080, 60 fps) generado con `python3 motor/demo.py <ver
 Los videos NO se suben a este repo publico: se guardan en Google Drive (carpeta "claude/Modo Clip demos").
 Estable para publicar: rama `claude/motor-pato-inicial`. Experimental: ramas `claude/...` de cada sesion.
 
+## v0.6 — 2026-12-06 (ciclo de caminata)
+- **`Caminata`** (acciones.py): camina de costado mirando a cámara. Sale primero el pie del lado hacia donde va, el
+  peso pasa (el cuerpo viaja 60 % en ese paso), el otro pie lo alcanza. Los pies apoyados quedan clavados en el piso
+  (verificado numéricamente: misma posición en el mundo durante todo el apoyo). Rebote (baja al apoyar, sube en el
+  paso), balanceo hacia el pie de apoyo con la cabeza compensando, brazos alternados y relajados, inercia del copete,
+  punta del pie que gira al levantarlo y asentamiento amortiguado al frenar. `pisadas` da los tiempos para el sonido.
+- anim.py: `rig["pies"]` (tobillos con rodilla de largo fijo que se dobla hacia afuera) y `rig["pies_giro"]`.
+- stories.py: sonido `paso`. demo.py: escena `caminata` (cruza el cuadro, frena, mira a cámara, pulgar arriba).
+Pruebas: regresión 46/46 idénticos. Prueba: `python3 motor/demo.py v0.6 demos --escena caminata` (5 s, 1920x1080,
+60 fps, render 47 s). Aún no aplicado al piloto (esperando aprobación visual).
+
 ## v0.5 — 2026-12-06 (piloto "El tiro imposible")
 Agregado para el piloto vertical (1080x1920) y reutilizable:
 1. **Mano escondida detrás del cuerpo**: `rig["brazos"][lado]["detras"] = True` dibuja ese brazo, su mano y sus

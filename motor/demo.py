@@ -195,6 +195,51 @@ def cuadro2(t):
     ox = max(0, min(W - zw, fx - zw / 2 + imp * math.sin(t * 95))); oy = max(0, min(H - zh, fy - zh / 2 + imp * math.cos(t * 80)))
     return im.crop((ox, oy, ox + zw, oy + zh)).resize((W, H), Image.LANCZOS).convert("RGB")
 
+# ---------------------------------------------------------------- escena "caminata": cruza el cuadro, frena y mira a camara
+from acciones import Caminata, GESTOS
+CAM = Caminata(560, 1050, inicio=0.35, escala=PS, paso=70, t_paso=0.24, alto=34)
+def actuar3(t):
+    e = CAM.estado(t)
+    llega = tramo(t, CAM.fin + 0.25, 0.3)                                    # despues de frenar: mira a camara, canchero
+    mir = claves(t, [(0, (0.7, 0.05)), (CAM.fin + 0.2, (0.7, 0.05)), (CAM.fin + 0.45, (-0.05, 0.0))])
+    asomar = claves(t, [(0, 0.0), (CAM.fin + 0.3, 0.0), (CAM.fin + 0.45, 1.0)])
+    brazos = e["brazos"]
+    if t > CAM.fin + 0.55:                                                    # pulgar arriba para cerrar
+        k = tramo(t, CAM.fin + 0.55, 0.25)
+        brazos["der"] = {"mano": (lerp(409, 445, k), lerp(610, 440, k)), "ang": 0.0, "dedos": gesto(t, [(CAM.fin + 0.55, "relajada"), (CAM.fin + 0.75, "pulgar")])}
+    rig = dict(pies=e["pies"], pies_giro=e["pies_giro"], bob=e["bob"], lean=e["lean"] - 2 * llega, cabeza=e["cabeza"] - 4 * llega,
+               brazos=brazos, copete=e["copete"], copete_esc=e["copete_esc"] + 0.12 * llega, mirar=mir, asomar=asomar)
+    return rig, e["x"]
+def camara3(t):
+    x = CAM.estado(t)["x"]
+    return claves(t, [(0, 1.12), (CAM.fin, 1.1), (CAM.fin + 0.4, 1.3), (5.0, 1.34)]), (x + 60, 620)
+R3_Z = Resorte(lambda t: camara3(t)[0], frec=1.4, amort=0.8)
+R3_FX = Resorte(lambda t: camara3(t)[1][0], frec=0.9, amort=0.8)
+def _fondo3():
+    """Referencias en la pared y el piso para que se lea el avance (cuadros y una planta)."""
+    im = FONDO.copy(); d = ImageDraw.Draw(im)
+    for x, c in ((260, (230, 170, 90)), (820, (120, 180, 210)), (1380, (200, 120, 150))):
+        d.rectangle([x, 330, x + 200, 480], fill=(70, 50, 60), outline=BLACK, width=7)
+        d.rectangle([x + 16, 346, x + 184, 464], fill=c)
+        d.ellipse([x + 60, 370, x + 140, 450], fill=tuple(min(255, v + 40) for v in c))
+    for x in (1680,):
+        d.polygon([(x - 50, PISO), (x + 50, PISO), (x + 62, PISO - 110), (x - 62, PISO - 110)], fill=(180, 90, 60), outline=BLACK, width=6)
+        for a in (-0.9, -0.4, 0.0, 0.4, 0.9):
+            d.line([(x, PISO - 110), (x + 170 * math.sin(a), PISO - 110 - 170 * math.cos(a))], fill=(60, 140, 70), width=14)
+    return im
+FONDO3 = _fondo3()
+def cuadro3(t):
+    im = FONDO3.copy()
+    rig, x = actuar3(t)
+    sombra(im, x, 0)
+    brow = claves(t, [(0, 0.3), (CAM.fin + 0.3, 0.3), (CAM.fin + 0.5, 1.0)])
+    paste(im, duck_layer("stand", brow=brow, t=t, rig=rig), x, HY0, PS)
+    z, fx = R3_Z(t), R3_FX(t); fy = claves(t, [(0, 640), (CAM.fin, 640), (CAM.fin + 0.4, 540)])
+    zw, zh = W / z, H / z
+    ox = max(0, min(W - zw, fx - zw / 2)); oy = max(0, min(H - zh, fy - zh / 2))
+    return im.crop((ox, oy, ox + zw, oy + zh)).resize((W, H), Image.LANCZOS).convert("RGB")
+EV3 = [("paso", tp, 0.9) for tp in CAM.pisadas] + [("pop", CAM.fin + 0.45, 0.6), ("cash", CAM.fin + 0.8, 0.7)]
+
 EV2 = [("whoosh", 0.58, 0.6), ("tick", G.contacto, 0.9), ("pop", G.contacto + 0.12, 0.7), ("whoosh", 1.78, 0.5),
        ("ding", 2.05, 0.7), ("whoosh", 2.6, 0.7), ("boing", SALTO2.aterriza, 0.85), ("cash", 3.62, 0.8)]
 
@@ -210,9 +255,11 @@ if __name__ == "__main__":
     fecha = datetime.date.today().isoformat()
     base = os.path.join(OUT, f"Demo_{VERSION}_{fecha}" if ESCENA == "demo" else f"Prueba_{ESCENA}_{VERSION}_{fecha}")
     if ESCENA == "agarre": cuadro, EV = cuadro2, EV2
+    elif ESCENA == "caminata": cuadro, EV = cuadro3, EV3
     else: EV = None
     if FOTOS:
-        for tt in ((0.3, 0.85, 1.0, 1.25, 1.55, 1.7, 2.3, 2.85, 3.4, 3.95, 4.4, 4.9) if ESCENA == "demo" else (0.3, 0.75, 1.1, 1.36, 1.5, 1.9, 2.3, 2.5, 2.8, 3.1, 3.7, 4.6)):
+        for tt in ((0.3, 0.85, 1.0, 1.25, 1.55, 1.7, 2.3, 2.85, 3.4, 3.95, 4.4, 4.9) if ESCENA == "demo" else
+                   (0.3, 0.41, 0.47, 0.53, 0.59, 0.65, 0.71, 0.77, 2.0, 3.8, 4.2, 4.9) if ESCENA == "caminata" else (0.3, 0.75, 1.1, 1.36, 1.5, 1.9, 2.3, 2.5, 2.8, 3.1, 3.7, 4.6)):
             cuadro(tt).save(f"{base}_t{tt:.2f}.png")
         sys.exit(0)
     t0 = time.time()

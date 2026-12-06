@@ -259,6 +259,7 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
       Cada brazo puede llevar "dedos": (pulgar, indice, medio, menique) para los gestos, y "detras": True para
       esconder la mano detras del cuerpo (con "objetos": [funcion(d)] que se esconden con ella).
       en_cabeza: funcion(d, o) que dibuja algo pegado a la cabeza (gira con ella); o = desplazamiento de la cabeza.
+      pies: {"izq": (x, y), "der": (x, y)} tobillos en la capa (reposo y=785) y pies_giro: {"izq": grados} para caminar.
     Sin rig el dibujo es el de siempre."""
     body = body or CUERPO
     R = rig or {}
@@ -288,12 +289,17 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
                 for i, (a, b, c) in enumerate(legs)]
     if rig and bob:   # las rodillas absorben el peso
         legs = [(a, (b[0] + (b[0] - 300) * bob * 0.02, b[1] + bob * 0.4), c) for a, b, c in legs]
-    if rig and (baja or recoger) and pose not in ("sit", "run"):   # rodillas con largo fijo: se doblan hacia afuera
+    pies = R.get("pies") if rig else None             # caminar: tobillos puestos por la escena (acciones.Caminata)
+    if rig and (baja or recoger or pies) and pose not in ("sit", "run"):   # rodillas con largo fijo: se doblan hacia afuera
         nl = []
-        for a, b, c in legs:
+        for i, (a, b, c) in enumerate(legs):
             sg = -1 if c[0] < 300 else 1
-            c = (c[0] - sg * 0.35 * recoger, c[1] - recoger)
-            L = 0.5 * math.hypot(c[0] - a[0], c[1] - a[1] - baja + recoger) + 4
+            if pies:   # el largo de la pierna sale de la pose de reposo: si el pie sube, la rodilla se dobla
+                L = 0.5 * math.hypot(c[0] - a[0], c[1] - a[1] - baja) + 4
+                c = pies["izq" if i == 0 else "der"]
+            else:
+                c = (c[0] - sg * 0.35 * recoger, c[1] - recoger)
+                L = 0.5 * math.hypot(c[0] - a[0], c[1] - a[1] - baja + recoger) + 4
             dd = math.hypot(c[0] - a[0], c[1] - a[1]) or 1
             hk = math.sqrt(max(0.0, L * L - (dd / 2) ** 2))
             m = ((a[0] + c[0]) / 2, (a[1] + c[1]) / 2)
@@ -301,10 +307,15 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
             if nx * sg < 0: nx, ny = -nx, -ny
             nl.append((a, (m[0] + nx * hk, m[1] + ny * hk), c))
         legs = nl
-    for a, b, c in legs:
+    giros = R.get("pies_giro", {}) if rig else {}
+    for i, (a, b, c) in enumerate(legs):
         d.line([a, b, c], fill=BLACK, width=lw, joint="curve")
         fx, fy = c
-        d.polygon([(fx - 40, fy + 22), (fx + 40, fy + 22), (fx + 4, fy - 6)], fill=ORANGE, outline=BLACK, width=6)
+        pata = [(fx - 40, fy + 22), (fx + 40, fy + 22), (fx + 4, fy - 6)]
+        g = giros.get("izq" if i == 0 else "der", 0.0)
+        if g:
+            pata = [_rot(q, c, g) for q in pata]
+        d.polygon(pata, fill=ORANGE, outline=BLACK, width=6)
     # brazos escondidos detras del cuerpo (rig brazos[lado]["detras"]): se dibujan antes del torso
     detras = set()
     if rig:

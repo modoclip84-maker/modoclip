@@ -1000,7 +1000,7 @@ def p10(im, d, t, D):
         x = cr[0] + 40 * math.sin(u * 7); y = cr[1] + 330 * u
         dd.ellipse([x - 14, y - 10, x + 14, y + 10], fill=(250, 140, 40), outline=BLACK, width=4)
     z = claves(t, [(0, 1.25), (tp - 0.2, 1.85), (D, 1.92)])
-    foco = claves(t, [(0, (420, 760)), (tp - 0.2, (380, 640)), (D, (380, 630))])
+    foco = claves(t, [(0, (420, 760)), (tp - 0.2, (310, 640)), (D, (305, 630))])
     return encuadre(z, foco) + (0,)
 def p10_ev(pal, D):
     ESCENA["palabras"] = pal; tp = p10_t(); return [("cricket", tp), ("rimshot", tp + 1.5)]
@@ -1012,9 +1012,9 @@ def florero_hud(im, t, i, tl, D):
         k = tramo(tl, D - 1.6, 0.25)
         d = ImageDraw.Draw(im)
         y0 = 1420 + 40 * (1 - k)
-        d.rounded_rectangle([110, y0, 970, y0 + 150], radius=40, fill=(220, 40, 60), outline=BLACK, width=8)
-        f = F(84); tw = d.textlength("SUSCRIBITE PARA MÁS", font=f)
-        d.text(((W - tw) / 2, y0 + 22), "SUSCRIBITE PARA MÁS", font=f, fill=WHITE, stroke_width=5, stroke_fill=BLACK)
+        d.rounded_rectangle([50, y0, 1030, y0 + 150], radius=40, fill=(220, 40, 60), outline=BLACK, width=8)
+        f = F(64); tw = d.textlength("SUSCRIBITE PARA MÁS", font=f)
+        d.text(((W - tw) / 2, y0 + 30), "SUSCRIBITE PARA MÁS", font=f, fill=WHITE, stroke_width=5, stroke_fill=BLACK)
 
 FLORERO_ESC = [
     S("Ahí va... *¡adentro!* Obvio.", p1, _ev_tiro(p1_t)),
@@ -1114,6 +1114,7 @@ def synth(events, total, quiet=()):
                           + np.concatenate([sum(tone(f, f, 0.6) * np.exp(-np.linspace(0, 9, int(0.6 * SR))) for f in (2600, 3700, 5100)) * 0.25,
                                             np.zeros(int(0.9 * SR) - int(0.6 * SR))])
                           + tone(140, 50, 0.9) * np.exp(-np.linspace(0, 8, int(0.9 * SR))) * 0.8),
+        "paso": lambda: (tone(150, 70, 0.07) * 0.8 + lp(noise(0.07), 4) * 0.5) * np.exp(-np.linspace(0, 9, int(0.07 * SR))) * 0.6,
         "swish": lambda: lp(noise(0.25), 6) * np.sin(np.linspace(0, np.pi, int(0.25 * SR))) * 1.4,
         "weird": lambda: (tone(300, 900, 2.5) * (0.5 + 0.5 * np.sin(np.linspace(0, 60, int(2.5 * SR))))) * env(int(2.5 * SR), 0.2, 0.5) * 0.4,
     }
