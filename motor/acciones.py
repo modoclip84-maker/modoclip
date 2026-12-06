@@ -337,82 +337,130 @@ class Lanzamiento:
         return dict(mano=m, ang=-0.2 if k < 1 else 1.57, dedos=ab, lean=lean, objeto=None, rot=0.0)
 
 
-# ------------------------------------------------------------------ caminar
-class Caminata:
-    """Caminar de costado mirando a camara: un pie se adelanta, el peso pasa, el otro lo alcanza.
-    Los pies apoyados quedan clavados en el piso (no patinan): solo se mueve el pie que esta en el aire.
-    desde, hasta: x de la cadera en PANTALLA. escala: px de pantalla por px de la capa (el PS de la escena).
-    inicio: cuando arranca. paso: largo maximo de cada ciclo (px de capa). t_paso: segundos por pie.
-    alto: cuanto levanta el pie (px de capa). balanceo: 0..1.5 cuanto se mece el cuerpo hacia el pie de apoyo.
-    estado(t) -> x (pantalla), rig parcial (pies, pies_giro, bob, lean, cabeza, brazos, copete) y andando (0..1).
-    pisadas: tiempos en que un pie toca el piso (para el sonido)."""
-    PIE = {"izq": -55.0, "der": 55.0}
+# ------------------------------------------------------------------ andar: caminar, para atras, trotar, correr
+# Marcha como la de una persona (piernas en tijera, de perfil aunque el pato mire a camara): cada pie apoyado queda
+# clavado en el piso mientras el cuerpo pasa por encima; el que esta en el aire se adelanta con aceleracion suave.
+# duty: fraccion del ciclo con el pie en el piso (>0.5 caminar: siempre hay un pie apoyado; <0.5 correr: hay vuelo).
+# zancada: lo que avanza el cuerpo en un ciclo (dos pasos), en px de la capa; ciclo: segundos por ciclo.
+MODOS_ANDAR = {
+    "caminar": dict(duty=0.62, zancada=170, ciclo=0.80, alto_pie=24, vaiven=4.0, lean=3.0, brazo=26, corre=False,
+                    copete=5, acelera=0.35, frena=0.45),
+    "atras":   dict(duty=0.66, zancada=110, ciclo=0.95, alto_pie=18, vaiven=3.0, lean=1.5, brazo=16, corre=False,
+                    copete=4, acelera=0.35, frena=0.4, atras=True),
+    "trotar":  dict(duty=0.42, zancada=300, ciclo=0.60, alto_pie=44, vaiven=11.0, lean=6.0, brazo=30, corre=True,
+                    copete=12, acelera=0.3, frena=0.35),
+    "correr":  dict(duty=0.30, zancada=440, ciclo=0.42, alto_pie=64, vaiven=15.0, lean=11.0, brazo=38, corre=True,
+                    copete=20, acelera=0.3, frena=0.4),
+}
+
+
+class Andar:
+    """Desplazarse de `desde` a `hasta` (x de la cadera en PANTALLA) con el modo elegido, arrancando en `inicio`.
+    Arranca y frena con aceleracion (no hay saltos de velocidad) y termina parado con los pies juntos.
+    escala: px de pantalla por px de capa (el PS de la escena). Cualquier valor de MODOS_ANDAR se puede ajustar.
+    estado(t) -> x (pantalla), alto (px de capa que sube todo el cuerpo: restarlo al pegar), y el rig parcial:
+    pies, pies_giro, rodillas, bob, baja, lean, cabeza, mirar, brazos, copete, copete_esc; ademas velocidad (0..1).
+    pisadas: [(tiempo, lado)] de cada apoyo (sonido, polvo). agitado(t): 0..1 despues de correr (para jadear)."""
     Y = 785.0
+    LADO = {"izq": -14.0, "der": 14.0}
 
-    def __init__(self, desde, hasta, inicio, escala=1.0, paso=80, t_paso=0.26, alto=34, balanceo=1.0):
-        self.x0, self.t0, self.k, self.tp, self.alto, self.bal = desde, inicio, escala, t_paso, alto, balanceo
-        dist = abs(hasta - desde) / escala
+    def __init__(self, desde, hasta, inicio, modo="caminar", escala=1.0, **ajustes):
+        p = dict(MODOS_ANDAR[modo]); p.update(ajustes); self.p, self.modo = p, modo
+        self.x0, self.t0, self.k = desde, inicio, escala
         self.dir = 1 if hasta >= desde else -1
-        self.ciclos = max(1, math.ceil(dist / paso))
-        self.s = dist / self.ciclos
-        self.medios = 2 * self.ciclos
-        self.fin = inicio + self.medios * t_paso
-        self.guia = "der" if self.dir > 0 else "izq"          # el pie del lado hacia donde va sale primero
-        self.otro = "izq" if self.guia == "der" else "der"
-        self.pisadas = [inicio + (j + 1) * t_paso for j in range(self.medios)]
+        self.f = -self.dir if p.get("atras") else self.dir           # hacia donde mira / apunta el cuerpo
+        D = abs(hasta - desde) / escala
+        n = max(1, round(2 * D / p["zancada"]))                      # medios ciclos: termina con un pie en apoyo medio
+        self.S, self.C = 2 * D / n, 0.5 * n
+        self.b = p["duty"]; self.r0 = 1.0 / p["ciclo"]
+        self.acc, self.dec = p["acelera"], p["frena"]
+        self.Tm = self.C / self.r0 - (self.acc + self.dec) / 2
+        if self.Tm < 0:                                              # tramo corto: todo es arrancar y frenar
+            k = (self.C / self.r0) / ((self.acc + self.dec) / 2); self.acc *= k; self.dec *= k; self.Tm = 0.0
+        self.fin = inicio + self.acc + self.Tm + self.dec
+        self.A = "izq" if self.dir > 0 else "der"                    # arranca apoyado; el otro pie da el primer paso
+        self.B = "der" if self.A == "izq" else "izq"
+        self.pisadas = []
+        prev = None; tt = inicio
+        while tt <= self.fin + 1e-9:
+            cc, sp = self._c(tt); c = self.b / 2 + cc
+            ph = {self.A: c % 1.0, self.B: (c + 0.5) % 1.0}
+            if prev:
+                for l in ph:
+                    if ph[l] < prev[l] and sp > 0.05: self.pisadas.append((tt, l))
+            prev = ph; tt += 1 / 240
+        self.pisadas.append((self.fin, self.B if (n % 2) else self.A))  # el ultimo pie baja junto al otro
 
-    def _avance(self, t):
-        """(medio paso j, fase u 0..1) o None si esta quieto."""
-        if t < self.t0 or t >= self.fin:
-            return None
-        v = (t - self.t0) / self.tp
-        return int(v), v - int(v)
+    def _c(self, t):
+        """Ciclos recorridos desde el inicio y velocidad relativa (0..1), con arranque y frenada suaves."""
+        u = t - self.t0; r0, a, m, dd = self.r0, self.acc, self.Tm, self.dec
+        if u <= 0: return 0.0, 0.0
+        if u < a:
+            x = u / a; return r0 * a * (x ** 3 - x ** 4 / 2), 3 * x * x - 2 * x ** 3
+        if u < a + m: return r0 * (a / 2 + (u - a)), 1.0
+        if u < a + m + dd:
+            x = (u - a - m) / dd; return r0 * (a / 2 + m + dd * (x - x ** 3 + x ** 4 / 2)), 1 - (3 * x * x - 2 * x ** 3)
+        return self.C, 0.0
+
+    def _pie(self, ph):
+        """(adelanto respecto de la cadera en px de capa, alto del pie, fase del vuelo o None si esta apoyado)."""
+        b, S = self.b, self.S
+        if ph < b:
+            return b * S / 2 - ph * S, 0.0, None
+        u = (ph - b) / (1 - b)
+        e = (1 - math.cos(math.pi * u)) / 2                            # el pie acelera y frena en el aire
+        lev = math.sin(math.pi * (u ** 0.8 if self.p["corre"] else u))  # al correr la rodilla sube antes
+        return -b * S / 2 + S * e - (1 - b) * S * u, lev, u
 
     def estado(self, t):
-        a = self._avance(t)
-        quieto = a is None
-        j, u = a if a else ((self.medios, 0.0) if t >= self.fin else (0, 0.0))
-        c, par = j // 2, j % 2 == 0
-        # cuerpo: viaja mas durante el paso del pie guia (los pies se abren) y se centra cuando llega el otro
-        if quieto:
-            cuerpo = float(self.ciclos if t >= self.fin else 0)
-        else:
-            cuerpo = c + (0.6 * ease(u) if par else 0.6 + 0.4 * ease(u))
-        bw = self.dir * self.s * cuerpo
-        # pies en el "mundo" (capa, con signo): cada pie avanza un ciclo entero cuando le toca
-        pies, giro = {}, {}
-        for lado in ("izq", "der"):
-            mueve = (lado == self.guia) == par and not quieto
-            if quieto:
-                hechos = self.ciclos if t >= self.fin else 0
-            elif lado == self.guia:
-                hechos = c + (0 if par else 1)
-            else:
-                hechos = c
-            w = self.PIE[lado] + self.dir * self.s * (hechos + (ease(u) if mueve else 0.0))
-            lev = self.alto * math.sin(math.pi * u) if mueve else 0.0
-            pies[lado] = (300 + w - bw, self.Y - lev)
-            giro[lado] = self.dir * 14 * math.sin(math.pi * u) if mueve else 0.0
-        # peso: baja al apoyar, sube en el paso; se mece hacia el pie que sostiene; la cabeza compensa
-        if quieto:
-            dt = t - self.fin
-            asienta = 7 * math.exp(-7 * dt) * math.cos(12 * dt) if t >= self.fin else 0.0
-            bob, sway, andando = asienta, 0.0, 0.0
-        else:
-            bob = 4 - 10 * math.sin(math.pi * u)
-            apoyo = -1 if ((self.guia == "der") == par) else 1   # lado del pie de apoyo (-1 izq, +1 der)
-            sway = self.bal * 4.0 * apoyo * math.sin(math.pi * u)
-            andando = min(1.0, (t - self.t0) / 0.2, (self.fin - t) / 0.2)
-        lean = sway + self.dir * 2.5 * andando
-        # brazos: se balancean alternados, relajados
-        ph = math.pi * ((j + u) if not quieto else 0.0)
+        p = self.p
+        cc, sp = self._c(t)
+        c = self.b / 2 + cc
+        corre = p["corre"]
+        w = 4 * math.pi * cc                                           # dos pasos por ciclo
+        # alto del cuerpo: correr = arriba en el vuelo; caminar = arriba en el apoyo medio, abajo al apoyar el pie
+        alto = p["vaiven"] * ((1 - math.cos(w)) / 2 if corre else (math.cos(w) - 1) / 2) * sp
+        pies, giro, rel = {}, {}, {}
+        for lado, off in ((self.A, 0.0), (self.B, 0.5)):
+            r, lev, u = self._pie((c + off) % 1.0)
+            rel[lado] = r
+            h = p["alto_pie"] * lev * min(1.0, 1.6 * sp)
+            pies[lado] = (300 + self.LADO[lado] + self.dir * r, self.Y + alto - h)
+            giro[lado] = self.f * (38 if corre else 26) * math.sin(math.pi * u) * min(1.0, 1.6 * sp) if u is not None else 0.0
+        baja = (8 * (1 + math.cos(w)) / 2 * sp) if corre else 0.0       # al correr se comprime en el apoyo
+        bob = (5 if corre else 2.5) * math.cos(w - 0.9) * sp            # la parte de arriba llega un poco tarde
+        lean = self.f * (p["lean"] * sp + (1.2 if not corre else 0.6) * math.sin(w) * sp)
+        cabeza = -0.45 * lean + self.f * (2.0 if corre else 0.0) * sp
+        mir = (0.35 * self.f * min(1.0, 2 * sp), 0.0)
+        if p.get("atras"):                                             # camina para atras: mira por encima del hombro
+            mira = max(0.0, math.sin(math.pi * cc * 0.8)) ** 6 * min(1.0, 2 * sp)
+            mir = (lerp(0.35 * self.f, 0.9 * self.dir, mira), 0.0)
+            cabeza += self.dir * 6 * mira
+        # brazos opuestos a las piernas; al correr con el codo doblado y el puno cerrado
         brazos = {}
-        for n, lado in enumerate(("izq", "der")):
-            sgn = 1 if n == 0 else -1
-            sw = math.sin(ph) * sgn * andando
+        for lado in ("izq", "der"):
+            otro = self.B if lado == self.A else self.A
+            a = max(-1.0, min(1.0, rel[otro] / (self.b * self.S / 2 + 1e-6))) * sp
             x0, y0 = REPOSO[lado]
-            brazos[lado] = {"mano": (x0 + self.dir * 16 * sw, y0 - 14 * abs(sw) - 4 * andando), "ang": 1.57 - 0.3 * self.dir * sw,
-                            "dedos": GESTOS["relajada"]}
-        return dict(x=self.x0 + bw * self.k, pies=pies, pies_giro=giro, bob=bob, lean=lean, cabeza=-0.6 * sway,
-                    brazos=brazos, copete=-self.dir * 9 * andando - 1.5 * sway, copete_esc=1.0 + 0.012 * bob,
-                    andando=andando)
+            if corre:
+                bx, by = (188, 555) if lado == "izq" else (412, 555)
+                k = min(1.0, 2 * sp)
+                bx, by = lerp(x0, bx, k), lerp(y0, by, k)
+                brazos[lado] = {"mano": (bx + self.dir * p["brazo"] * a, by - 22 * abs(a)),
+                                "ang": -1.57 + 0.6 * self.dir * a, "dedos": _mix(GESTOS["relajada"], GESTOS["puno"], k),
+                                "codo": "abajo"}
+            else:
+                brazos[lado] = {"mano": (x0 + self.dir * p["brazo"] * a, y0 + 22 - 9 * abs(a)), "ang": 1.57 - 0.3 * self.dir * a,
+                                "dedos": GESTOS["relajada"]}
+        return dict(x=self.x0 + self.dir * self.S * cc * self.k, alto=alto * self.k, alto_capa=alto, pies=pies, pies_giro=giro,
+                    rodillas=self.f, bob=bob, baja=baja, lean=lean, cabeza=cabeza, mirar=mir, brazos=brazos,
+                    copete=-self.dir * p["copete"] * sp - 3 * math.sin(w) * sp, copete_esc=1.0 + 0.012 * bob,
+                    velocidad=sp)
+
+    def agitado(self, t, dura=2.2):
+        """Despues de correr queda jadeando (0..1, se apaga solo)."""
+        if not self.p["corre"] or t < self.fin: return 0.0
+        return max(0.0, 1 - (t - self.fin) / dura) * (1.0 if self.modo == "correr" else 0.5)
+
+
+Caminata = Andar   # nombre anterior

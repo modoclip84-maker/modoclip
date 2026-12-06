@@ -5,6 +5,21 @@ demostrativo de 5 s (1920x1080, 60 fps) generado con `python3 motor/demo.py <ver
 Los videos NO se suben a este repo publico: se guardan en Google Drive (carpeta "claude/Modo Clip demos").
 Estable para publicar: rama `claude/motor-pato-inicial`. Experimental: ramas `claude/...` de cada sesion.
 
+## v0.7 — 2026-12-06 (andar como una persona: caminar, para atrás, trotar, correr)
+Reemplaza la caminata de costado de v0.6 (se veía rara: pasos "de cangrejo" y el cuerpo avanzaba a tirones).
+- **`Andar(desde, hasta, inicio, modo)`** (acciones.py; `Caminata` queda como alias). Marcha en tijera como una
+  persona: el pie apoyado queda clavado (verificado: 0 px de deslizamiento en los 4 modos) mientras el cuerpo avanza
+  a velocidad constante; el pie en el aire se adelanta acelerando y frenando. Arranque y frenada suaves, termina
+  parado con los pies juntos. Modos en `MODOS_ANDAR` (todos ajustables):
+  `caminar` (siempre un pie en el piso, sube en el apoyo medio y baja al apoyar), `atras` (pasos cortos, mira por
+  encima del hombro de vez en cuando), `trotar` y `correr` (fase de vuelo, se comprime al apoyar, codos doblados y
+  puños, rodilla que sube antes, más inclinación e inercia del copete). `pisadas` para sonido/polvo y `agitado(t)`
+  para jadear después de correr.
+- anim.py: `rig["rodillas"]` (las rodillas se doblan hacia donde mira, no hacia afuera).
+- demo.py: escena `andar` (13 s): camina, camina para atrás, trota, corre con polvo y líneas de velocidad, llega
+  sin aire (manos en las rodillas, jadea) y cierra con pulgar arriba.
+Pruebas: regresión 46/46 idénticos. Render 82 s.
+
 ## v0.6 — 2026-12-06 (ciclo de caminata)
 - **`Caminata`** (acciones.py): camina de costado mirando a cámara. Sale primero el pie del lado hacia donde va, el
   peso pasa (el cuerpo viaja 60 % en ese paso), el otro pie lo alcanza. Los pies apoyados quedan clavados en el piso

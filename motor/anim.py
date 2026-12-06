@@ -259,7 +259,8 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
       Cada brazo puede llevar "dedos": (pulgar, indice, medio, menique) para los gestos, y "detras": True para
       esconder la mano detras del cuerpo (con "objetos": [funcion(d)] que se esconden con ella).
       en_cabeza: funcion(d, o) que dibuja algo pegado a la cabeza (gira con ella); o = desplazamiento de la cabeza.
-      pies: {"izq": (x, y), "der": (x, y)} tobillos en la capa (reposo y=785) y pies_giro: {"izq": grados} para caminar.
+      pies: {"izq": (x, y), "der": (x, y)} tobillos en la capa (reposo y=785), pies_giro: {"izq": grados} y
+      rodillas (+1/-1: hacia que lado se doblan) para andar (acciones.Andar).
     Sin rig el dibujo es el de siempre."""
     body = body or CUERPO
     R = rig or {}
@@ -297,6 +298,7 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
             if pies:   # el largo de la pierna sale de la pose de reposo: si el pie sube, la rodilla se dobla
                 L = 0.5 * math.hypot(c[0] - a[0], c[1] - a[1] - baja) + 4
                 c = pies["izq" if i == 0 else "der"]
+                sg = R.get("rodillas", sg)   # al andar las rodillas se doblan hacia adelante (hacia donde mira)
             else:
                 c = (c[0] - sg * 0.35 * recoger, c[1] - recoger)
                 L = 0.5 * math.hypot(c[0] - a[0], c[1] - a[1] - baja + recoger) + 4
