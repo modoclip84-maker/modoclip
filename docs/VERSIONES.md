@@ -5,6 +5,18 @@ demostrativo de 5 s (1920x1080, 60 fps) generado con `python3 motor/demo.py <ver
 Los videos NO se suben a este repo publico: se guardan en Google Drive (carpeta "claude/Modo Clip demos").
 Estable para publicar: rama `claude/motor-pato-inicial`. Experimental: ramas `claude/...` de cada sesion.
 
+## v0.5 — 2026-12-06 (piloto "El tiro imposible")
+Agregado para el piloto vertical (1080x1920) y reutilizable:
+1. **Mano escondida detrás del cuerpo**: `rig["brazos"][lado]["detras"] = True` dibuja ese brazo, su mano y sus
+   `objetos` antes del torso (lo que sobresale del cuerpo se ve: el pedazo de florero asoma por el costado).
+2. **`Lanzamiento`** (acciones.py): carga hacia atrás → latigazo en arco → suelta (los dedos se abren) → el objeto vuela
+   en parábola hasta un punto de pantalla → la mano sigue de largo y vuelve. Devuelve mano, ángulo, dedos, inclinación
+   extra del cuerpo, posición y giro del objeto.
+3. **`rig["en_cabeza"]`**: función que dibuja algo pegado a la cabeza (gira con ella): la flor en el copete.
+4. stories.py: escenas con `dur` y sonidos calculados desde los tiempos por palabra (callables), sonidos `crash` y
+   `swish`, opción `--fps 60`, historia `florero` (10 escenas, utilería: bollo, tacho, estante, florero, pedazos, libro).
+Pruebas: regresión pixel a pixel contra v0.3: 46/46 idénticos (las opciones nuevas solo actúan si se usan).
+
 ## v0.4 — 2026-12-06
 Mejoras (las 3 de mayor impacto visual que faltaban):
 1. **Manos con dedos independientes** (`mano(..., dedos=)`, `GESTOS`, `gesto()` en acciones.py): abierta, relajada, puño,

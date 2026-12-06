@@ -582,10 +582,459 @@ def pulso(im, d, t, D):
 PULSO = [S("Tengo un pulso *impecable.*", pulso, [("pop", 0.33), ("cricket", 0.8)], quiet=True, dur=6.1)]
 
 
+# ---- PILOTO: El tiro imposible (florero de la abuela)
+from acciones import Lanzamiento, gesto, GESTOS, emocion, Resorte, REPOSO
+
+PISO_F = 1255                              # linea del zocalo: el piso queda arriba de los subtitulos
+FPX, FPY, FPS_ = 330, 1040, 1.55           # cadera del pato en pantalla y escala
+TACHO = (860, 1345, 220, 180)              # centro x, base y, alto, ancho de la boca
+BOCA_T = (860, 1140)                       # donde entra el bollo
+BORDE = (785, 1128)                        # borde izquierdo del tacho (donde pega el tiro imposible)
+ESTANTE = (740, 980, 700)                  # x0, x1, y de la tabla
+FLOR_X = 792                               # base del florero sobre el estante
+CRASH = (760, 1338)                        # donde cae el florero
+
+def fap(p, px=FPX, py=FPY): return (px + (p[0] - 300) * FPS_, py + (p[1] - 620) * FPS_)
+def fcapa(q, px=FPX, py=FPY): return ((q[0] - px) / FPS_ + 300, (q[1] - py) / FPS_ + 620)
+def parab(a, b, f, alt):
+    f = max(0.0, min(1.0, f))
+    return (lerp(a[0], b[0], f), lerp(a[1], b[1], f) - alt * 4 * f * (1 - f))
+
+def living():
+    im = grad((242, 226, 198), (250, 238, 214)); d = ImageDraw.Draw(im)
+    for x in range(20, W, 72):
+        d.line([(x, 0), (x, PISO_F)], fill=(234, 214, 186), width=14)
+    d.rectangle([0, PISO_F, W, H], fill=(168, 118, 78))
+    for y in range(PISO_F + 60, H, 85):
+        d.line([(0, y), (W, y)], fill=(148, 102, 66), width=4)
+    d.rectangle([0, PISO_F - 22, W, PISO_F], fill=WHITE, outline=BLACK, width=6)
+    # puerta entreabierta (de ahi viene la abuela)
+    d.rectangle([1000, 470, W + 10, PISO_F - 22], fill=(120, 80, 50), outline=BLACK, width=8)
+    d.rectangle([1018, 488, W + 10, PISO_F - 22], fill=(40, 30, 28))
+    # estante
+    x0, x1, y = ESTANTE
+    d.rectangle([x0, y, x1, y + 24], fill=(150, 100, 60), outline=BLACK, width=7)
+    for bx in (x0 + 40, x1 - 40):
+        d.polygon([(bx - 8, y + 24), (bx + 8, y + 24), (bx + 8, y + 70)], fill=(120, 80, 50), outline=BLACK)
+    # municion: bollos ya usados al lado del pato
+    for k, (bx, by) in enumerate(((70, 1318), (118, 1326), (92, 1290))):
+        bollo(d, bx, by, 24, k * 50)
+    return im
+
+def bollo(d, x, y, r=24, rot=0):
+    d.ellipse([x - r, y - r, x + r, y + r], fill=(248, 248, 244), outline=BLACK, width=max(3, int(r / 5)))
+    for k in range(3):
+        a = math.radians(rot + 120 * k)
+        d.line([(x + r * 0.15 * math.cos(a), y + r * 0.15 * math.sin(a)),
+                (x + r * 0.7 * math.cos(a + 0.5), y + r * 0.7 * math.sin(a + 0.5))], fill=(150, 150, 150), width=max(2, int(r / 9)))
+
+def tacho(d):
+    cx, by, h, w = TACHO
+    d.polygon([(cx - w / 2, by - h), (cx + w / 2, by - h), (cx + w / 2 - 22, by), (cx - w / 2 + 22, by)],
+              fill=(90, 130, 160), outline=BLACK, width=9)
+    for k in (-1, 0, 1):
+        d.line([(cx + k * 45, by - h + 30), (cx + k * 38, by - 20)], fill=(70, 105, 135), width=8)
+    d.ellipse([cx - w / 2 - 6, by - h - 16, cx + w / 2 + 6, by - h + 16], fill=(50, 70, 90), outline=BLACK, width=9)
+
+def _flor(d, x, y, col, r=16, falta=0):
+    for k in range(5 - falta):
+        a = math.radians(72 * k - 90)
+        d.ellipse([x + r * math.cos(a) - r * 0.75, y + r * math.sin(a) - r * 0.75,
+                   x + r * math.cos(a) + r * 0.75, y + r * math.sin(a) + r * 0.75], fill=col, outline=BLACK, width=4)
+    d.ellipse([x - r * 0.55, y - r * 0.55, x + r * 0.55, y + r * 0.55], fill=(255, 210, 60), outline=BLACK, width=4)
+
+def _florero_capa(flores=3):
+    L = Image.new("RGBA", (700, 700), (0, 0, 0, 0)); d = ImageDraw.Draw(L)
+    c, b = 350, 350
+    tallos = [((c - 10, b - 112), (c - 48, b - 225), (235, 70, 90)), ((c, b - 112), (c + 6, b - 262), (250, 140, 40)),
+              ((c + 10, b - 112), (c + 52, b - 215), (200, 90, 220))][:flores]
+    for p0, p1, col in tallos:
+        d.line([p0, p1], fill=(60, 140, 60), width=8)
+        d.ellipse([p0[0] / 2 + p1[0] / 2 - 14, (p0[1] + p1[1]) / 2 - 7, p0[0] / 2 + p1[0] / 2 + 6, (p0[1] + p1[1]) / 2 + 7],
+                  fill=(90, 170, 80), outline=BLACK, width=3)
+    d.ellipse([c - 62, b - 120, c + 62, b], fill=(70, 120, 205), outline=BLACK, width=8)
+    d.rectangle([c - 24, b - 148, c + 24, b - 100], fill=(70, 120, 205), outline=BLACK, width=8)
+    d.rectangle([c - 16, b - 104, c + 16, b - 96], fill=(70, 120, 205))
+    d.arc([c - 46, b - 92, c + 46, b - 28], start=20, end=160, fill=WHITE, width=7)
+    for x in (c - 28, c, c + 28):
+        d.ellipse([x - 6, b - 66, x + 6, b - 54], fill=WHITE)
+    for p0, p1, col in tallos:
+        _flor(d, p1[0], p1[1], col)
+    return L
+FLORERO = _florero_capa(); FLORERO2 = _florero_capa(2)
+
+def pegar_florero(im, x, y, ang, capa=FLORERO):
+    im.alpha_composite(capa.rotate(-ang, resample=Image.BICUBIC, center=(350, 350)), (int(x - 350), int(y - 350)))
+
+def pedazos(d):
+    x, y = CRASH
+    d.ellipse([x - 150, y - 14, x + 130, y + 22], fill=(150, 190, 230))
+    for dx, dy, s, a in ((-110, -4, 26, 10), (-50, 6, 36, 80), (10, -2, 30, 200), (70, 8, 24, 300), (115, -6, 18, 40), (-20, -14, 20, 150)):
+        pts = [(x + dx + s * math.cos(math.radians(a + k * 130)), y + dy + 0.6 * s * math.sin(math.radians(a + k * 130))) for k in range(3)]
+        d.polygon(pts, fill=(70, 120, 205), outline=BLACK, width=5)
+    d.line([(x - 80, y + 4), (x - 140, y - 40)], fill=(60, 140, 60), width=8); _flor(d, x - 140, y - 40, (235, 70, 90), 14)
+    d.line([(x + 40, y + 6), (x + 100, y - 30)], fill=(60, 140, 60), width=8); _flor(d, x + 100, y - 30, (200, 90, 220), 14)
+
+def flor_cabeza(caida=0.0, falta=0, esc=1.0):
+    """Flor naranja clavada en el copete (se dibuja en la capa de la cabeza: gira con ella)."""
+    def f(d, o):
+        base = (318 + o[0], 188 + o[1])
+        tip = _rot_((356, 104), (318, 188), caida)
+        tip = (tip[0] + o[0], tip[1] + o[1])
+        d.line([base, tip], fill=(60, 140, 60), width=8)
+        m = ((base[0] + tip[0]) / 2, (base[1] + tip[1]) / 2)
+        d.ellipse([m[0] - 2, m[1] - 8, m[0] + 24, m[1] + 6], fill=(90, 170, 80), outline=BLACK, width=3)
+        _flor(d, tip[0], tip[1], (250, 140, 40), 18 * esc, falta)
+    return f
+
+def _rot_(p, c, ang):
+    a = math.radians(ang); x, y = p[0] - c[0], p[1] - c[1]
+    return (c[0] + x * math.cos(a) - y * math.sin(a), c[1] + x * math.sin(a) + y * math.cos(a))
+
+def pedazo_mano(h):
+    """Pedazo del florero en la mano escondida: asoma por el costado del cuerpo."""
+    def f(d):
+        x, y = h
+        d.polygon([(x - 10, y - 4), (x + 80, y - 70), (x + 108, y - 22), (x + 40, y + 18)], fill=(70, 120, 205), outline=BLACK, width=6)
+        d.arc([x + 30, y - 52, x + 96, y + 4], start=200, end=320, fill=WHITE, width=6)
+    return f
+
+LIVING = None
+def _fondo(im):
+    global LIVING
+    if LIVING is None: LIVING = living()
+    im.alpha_composite(LIVING)
+
+def _pato(im, t, rig, px=FPX, py=FPY, brow=0.3, sombra=True):
+    d = ImageDraw.Draw(im)
+    if sombra:
+        d.ellipse([px - 150, py + 270, px + 150, py + 304], fill=(140, 96, 62))
+    paste(im, duck_layer("stand", mouth=boca(t, ESCENA["palabras"], 0.10), brow=brow, t=t, rig=rig), px, py, FPS_)
+
+def _fin_frase(extra=0.0):
+    pal = ESCENA["palabras"]
+    return 0.10 + (pal[-1][1] if pal else 1.2) + extra
+
+def _palabra(i, default):
+    pal = ESCENA["palabras"]
+    return 0.10 + pal[i][0] if pal and len(pal) > i else default
+
+def _tiro(im, t, lz, px=FPX, cae_en=None):
+    """Dibuja el bollo en vuelo (pantalla) y devuelve el estado del brazo que tira."""
+    e = lz.estado(t)
+    return e
+
+def _tiro_rig(e, extra_brazos=None, bollo_r=24):
+    br = {"der": {"mano": e["mano"], "ang": e["ang"], "dedos": e["dedos"]}}
+    if e["objeto"] == "mano":
+        h = e["mano"]; br["der"]["objetos"] = [lambda d_, h=h: bollo(d_, h[0] + 6, h[1] - 18, bollo_r, 0)]
+    if extra_brazos: br.update(extra_brazos)
+    return br
+
+def _objs(br):
+    out = []
+    for b in br.values():
+        out += b.pop("objetos", []) if not b.get("detras") else []
+    return out
+
+def _escena_tiro(im, t, D, t_tiro, px=FPX, extra=None, mir=None, asomar=0.0, brow=0.4, lean0=0.0, bob=0.0, cabeza=0.0, carga=0.32, vuelo=0.55):
+    lz = Lanzamiento("der", t_tiro, BOCA_T, lambda p: fap(p, px), carga=carga, suelta=0.12, vuelo=vuelo, altura=300)
+    e = lz.estado(t)
+    br = _tiro_rig(e, extra)
+    objs = _objs(br)
+    obj = e["objeto"]
+    if mir is None:
+        mir = mirar_a(fcapa(BOCA_T, px), 0.9) if obj != "mano" or t > t_tiro else (0.3, 0.1)
+    rig = dict(lean=lean0 + e["lean"], bob=bob, mirar=mir, asomar=asomar, cabeza=cabeza, brazos=br, objetos=objs)
+    _fondo(im); d = ImageDraw.Draw(im)
+    entra = lz.t_suelta + vuelo
+    if isinstance(obj, tuple):
+        bollo(d, obj[0], obj[1], 24 * FPS_ * 0.8, e["rot"])
+    tacho(d)
+    _pato(im, t, rig, px, brow=brow)
+    return entra
+
+def _ev_tiro(t_tiro_fn, vuelo=0.55, carga=0.32):
+    def ev(pal, D):
+        ESCENA["palabras"] = pal
+        tt = t_tiro_fn()
+        return [("whoosh", tt + carga, 0.6), ("swish", tt + carga + 0.12 + vuelo), ("ding", tt + carga + 0.12 + vuelo + 0.05)]
+    return ev
+
+# 1. Arranca con la accion: el bollo ya esta en el aire en el primer segundo
+def p1_t(): return max(0.0, _palabra(2, 0.9) - 0.44 - 0.55 + 0.05)
+def p1(im, d, t, D):
+    tt = p1_t()
+    _escena_tiro(im, t, D, tt, brow=0.7, cabeza=-3)
+    z = claves(t, [(0, 1.16), (tt + 0.6, 1.1), (D, 1.08)])
+    return encuadre(z, (560, 930)) + (0,)
+
+# 2. Tres metros: da pasos para atras y la tira igual
+def p2_t(): return _fin_frase(0.1)
+def p2(im, d, t, D):
+    tt = p2_t()
+    k = tramo(t, 0.15, 0.9)
+    px = lerp(330, 240, k)
+    paso = abs(math.sin(k * math.pi * 3)) * (0 < k < 1)
+    extra = {"izq": {"mano": (200, 560), "ang": 2.6, "dedos": GESTOS["tres"]}} if t < tt else None
+    _escena_tiro(im, t, D, tt, px=px, extra=extra, bob=-10 * paso, brow=0.8,
+                 mir=(0.0, 0.0) if t < tt - 0.3 else None)
+    return encuadre(1.02, (540, 960)) + (0,)
+
+# 3. "Mira, mira. Ahora sin mirar": se tapa los ojos con la mano
+def p3_t(): return _fin_frase(0.15)
+def p3(im, d, t, D):
+    tt = p3_t(); t_tapa = _palabra(2, 1.0) - 0.1
+    entra = tt + 0.44 + 0.55
+    tapa = tramo(t, t_tapa, 0.25) * (1 - tramo(t, entra + 0.35, 0.3))
+    señala = gesto(t, [(0, "senalar"), (t_tapa - 0.2, "senalar"), (t_tapa, "abierta")])
+    mano_iz = _mix((150, 470), (292, 262), tapa)
+    extra = {"izq": {"mano": mano_iz, "ang": lerp(-2.6, -1.35, tapa), "dedos": señala}}
+    mir = (0.0, 0.0) if t < entra + 0.6 else (0.3, 0.05)
+    asomar = tramo(t, entra + 0.4, 0.2)
+    _escena_tiro(im, t, D, tt, px=240, extra=extra, mir=mir, asomar=asomar, brow=claves(t, [(0, 0.6), (entra + 0.4, 1.1)]))
+    return encuadre(1.06, (500, 960)) + (0,)
+
+def _mix(a, b, k): return tuple(lerp(x, y, k) for x, y in zip(a, b))
+
+# 4. "Soy una leyenda del bollo de papel": pecho inflado, pulgar arriba, copete esponjado
+def p4(im, d, t, D):
+    k = tramo(t, 0.05, 0.3)
+    br = {"der": {"mano": _mix(REPOSO["der"], (445, 430), k), "ang": 0.0, "dedos": gesto(t, [(0, "relajada"), (0.25, "pulgar")])},
+          "izq": {"mano": _mix(REPOSO["izq"], (215, 600), k), "ang": 2.4, "dedos": GESTOS["puno"]}}
+    rig = dict(lean=-4 * k, cabeza=-6 * k, bob=-4 * k, mirar=(0.0, -0.05), brazos=br,
+               copete_esc=1.0 + 0.22 * k + 0.05 * math.sin(t * 9) * (1 - min(1, t)), panza=1.0 + 0.06 * k)
+    _fondo(im); tacho(ImageDraw.Draw(im)); _pato(im, t, rig, 240, brow=1.0)
+    return encuadre(1.18, (500, 800)) + (0,)
+
+# 5. "Y ahora... el tiro imposible": se agacha, entrecierra, apunta
+def p5(im, d, t, D):
+    k = tramo(t, 0.1, 0.5)
+    h = _mix(REPOSO["der"], (478, 395), k)
+    br = {"der": {"mano": h, "ang": -1.4, "dedos": GESTOS["puno"], "objetos": [lambda d_: bollo(d_, h[0] + 6, h[1] - 18, 24, 0)]},
+          "izq": {"mano": _mix(REPOSO["izq"], (150, 520), k), "ang": 3.0, "dedos": GESTOS["senalar"]}}
+    objs = _objs(br)
+    rig = dict(lean=3 * k, baja=16 * k, cabeza=5 * k, mirar=mirar_a(fcapa(BOCA_T, 240), 1.0), brazos=br, objetos=objs,
+               asomar=0.0)
+    _fondo(im); tacho(ImageDraw.Draw(im)); _pato(im, t, rig, 240, brow=lerp(0.3, -0.7, k))
+    z = claves(t, [(0, 1.12), (D, 1.36)])
+    return encuadre(z, (480, 770)) + (0,)
+
+# 6. "Ahi va...": rebota en el borde, pega en el florero, el florero cae, la flor aterriza en el copete
+def p6_tiempos():
+    fin = _fin_frase()
+    tt = fin + 0.35; carga, suelta, vuelo = 0.5, 0.14, 0.62
+    tr = tt + carga + suelta + vuelo           # pega en el borde
+    th = tr + 0.4                               # pega en el florero
+    tf = th + 0.75                              # se cae del estante
+    tc = tf + 0.42                              # se rompe
+    tl = tc + 0.6                               # la flor aterriza en el copete
+    return dict(tt=tt, carga=carga, suelta=suelta, vuelo=vuelo, tr=tr, th=th, tf=tf, tc=tc, tl=tl)
+P6_DESPUES = 2.7                                # pausa incomoda despues de que aterriza la flor
+CRESTA = (300, 100)                             # punto del copete en la capa
+def p6(im, d, t, D):
+    T = p6_tiempos(); px = 240
+    lz = Lanzamiento("der", T["tt"], BORDE, lambda p: fap(p, px), carga=T["carga"], suelta=T["suelta"], vuelo=T["vuelo"], altura=330)
+    e = lz.estado(t)
+    br = _tiro_rig(e); objs = _objs(br)
+    # el bollo: vuelo -> borde -> florero -> piso
+    tr, th, tf, tc, tl = T["tr"], T["th"], T["tf"], T["tc"], T["tl"]
+    vaso_c = (FLOR_X, ESTANTE[2] - 70)
+    pb = None
+    if isinstance(e["objeto"], tuple) and t < tr: pb = e["objeto"]
+    elif tr <= t < th: pb = parab(BORDE, vaso_c, (t - tr) / (th - tr), 90)
+    elif th <= t < th + 0.7:
+        u = (t - th) / 0.7; pb = (lerp(vaso_c[0], vaso_c[0] + 90, u), vaso_c[1] - 60 * u + 700 * u * u * 0.95)
+        pb = (pb[0], min(pb[1], 1330))
+    elif t >= th + 0.7: pb = (vaso_c[0] + 92, 1330)
+    # florero: se tambalea hacia la izquierda y se cae
+    fx, fy, ang = FLOR_X, ESTANTE[2], 0.0; capa = FLORERO; roto = t >= tc
+    if th <= t < tf:
+        u = t - th; ang = -16 * math.sin(u * 15) * math.exp(-1.0 * u) - 30 * tramo(t, tf - 0.25, 0.25); fx -= 30 * tramo(t, tf - 0.3, 0.3)
+    elif tf <= t < tc:
+        u = (t - tf) / (tc - tf); fx = FLOR_X - 30 - 20 * u; fy = lerp(ESTANTE[2], CRASH[1], u * u); ang = -30 - 110 * u
+    # mirada (ojos por encima de las gafas) sigue al bollo y despues a los pedazos; despues la camara
+    sigue = pb if pb else BOCA_T
+    if t >= tc: sigue = CRASH
+    m_obj = mirar_a(fcapa(sigue, px), 1.0)
+    t_cam = tl + 1.3
+    mir = claves(t, [(0, (0.3, 0.1)), (tr - 0.1, m_obj), (t_cam, m_obj), (t_cam + 0.5, (-0.02, 0.0))]) if t < t_cam + 0.5 else (-0.02, 0.0)
+    if t < t_cam: mir = m_obj
+    asomar = tramo(t, tr - 0.15, 0.12)
+    # se congela en el follow through; al romperse da un respingo chico
+    resp = math.exp(-6 * (t - tc)) * math.sin(14 * (t - tc)) if t >= tc else 0.0
+    flor = flor_cabeza() if t >= tl else None
+    rig = dict(lean=e["lean"] - 3 * resp, bob=6 * resp, mirar=mir, asomar=asomar, brazos=br, objetos=objs,
+               squash=0.05 * resp, copete_esc=1.0 - 0.18 * math.exp(-5 * max(0, t - tl)) * (t >= tl), en_cabeza=flor)
+    _fondo(im); d = ImageDraw.Draw(im)
+    if roto: pedazos(d)
+    else: pegar_florero(im, fx, fy, ang)
+    d = ImageDraw.Draw(im)
+    if pb: bollo(d, pb[0], pb[1], 24 * FPS_ * 0.8, 400 * t)
+    tacho(d)
+    _pato(im, t, rig, px, brow=claves(t, [(0, 0.2), (tr, 0.6), (tc, 1.3), (tc + 0.8, 0.4)]))
+    d = ImageDraw.Draw(im)
+    if tc <= t < tl:                            # la flor vuela del piso al copete
+        cr = fap(CRESTA, px)
+        p = parab((CRASH[0] - 20, CRASH[1] - 30), (cr[0] + 40, cr[1] - 40), (t - tc) / (tl - tc), 260)
+        rr = math.radians(540 * (t - tc))
+        q = (p[0] + 50 * math.sin(rr), p[1] + 50 * math.cos(rr))
+        d.line([p, q], fill=(60, 140, 60), width=12); _flor(d, p[0], p[1], (250, 140, 40), 26)
+    if tc <= t < tc + 0.06:
+        im.alpha_composite(Image.new("RGBA", (W, H), (255, 255, 255, 110)))
+    # camara: abierta para ver la trayectoria; despues se cierra en la cara para la pausa incomoda
+    z = claves(t, [(0, 1.08), (tc + 1.2, 1.08), (t_cam, 1.08), (t_cam + 0.6, 1.4), (D, 1.45)])
+    foco = claves(t, [(0, (560, 860)), (t_cam, (560, 860)), (t_cam + 0.6, (380, 780)), (D, (380, 770))])
+    return encuadre(z, foco) + (14 * math.exp(-5 * (t - tc)) if t >= tc else 0,)
+def p6_ev(pal, D):
+    ESCENA["palabras"] = pal; T = p6_tiempos()
+    return [("whoosh", T["tt"] + T["carga"], 0.6), ("boing", T["tr"]), ("pop", T["th"]), ("crash", T["tc"]),
+            ("pop", T["tl"]), ("cricket", T["tl"] + 1.4)]
+def p6_dur(pal):
+    ESCENA["palabras"] = pal; return p6_tiempos()["tl"] + P6_DESPUES
+
+# estado comun despues del choque
+def _post(im, t, rig, px=240, brow=0.4, burbuja=0.0):
+    _fondo(im); d = ImageDraw.Draw(im); pedazos(d); bollo(d, FLOR_X + 92, 1330, 24 * FPS_ * 0.8, 0); tacho(d)
+    _pato(im, t, rig, px, brow=brow)
+    if burbuja > 0:
+        burbuja_abuela(im, burbuja)
+
+def burbuja_abuela(im, k):
+    d = ImageDraw.Draw(im)
+    s = 0.6 + 0.4 * min(1, k) + 0.08 * math.sin(min(1, k) * math.pi)
+    cx, cy, w, h = 790, 330, 470 * s, 190 * s
+    d.polygon([(cx + 120 * s, cy + h / 2 - 10), (1030, 520), (cx + 190 * s, cy + h / 2 - 30)], fill=WHITE, outline=BLACK)
+    d.rounded_rectangle([cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2], radius=int(50 * s), fill=WHITE, outline=BLACK, width=8)
+    d.line([(cx + 120 * s, cy + h / 2 - 4), (cx + 190 * s, cy + h / 2 - 4)], fill=WHITE, width=10)
+    f = F(int(64 * s))
+    for i, line in enumerate(("¿¡QUÉ FUE", "ESE RUIDO!?")):
+        tw = d.textlength(line, font=f)
+        d.text((cx - tw / 2, cy - 72 * s + i * 72 * s), line, font=f, fill=(200, 40, 40), stroke_width=3, stroke_fill=BLACK)
+
+# 7. "Eso... no paso.": lo niega mirando a camara; despues grita la abuela y se sobresalta
+def p7_tiempos():
+    fin = _fin_frase(); return fin + 0.45
+def p7(im, d, t, D):
+    tb = p7_tiempos()
+    sob = tramo(t, tb + 0.12, 0.12)
+    resp = math.exp(-5 * (t - tb - 0.12)) * math.sin(16 * (t - tb - 0.12)) if t >= tb + 0.12 else 0.0
+    manos = 1 - tramo(t, tb + 1.4, 0.4)
+    k = sob * manos
+    br = {"izq": {"mano": _mix(REPOSO["izq"], (165, 450), k), "ang": -2.2, "dedos": gesto(t, [(0, "relajada"), (tb + 0.1, "relajada"), (tb + 0.25, "abierta")])},
+          "der": {"mano": _mix(REPOSO["der"], (435, 450), k), "ang": -0.9, "dedos": gesto(t, [(0, "relajada"), (tb + 0.1, "relajada"), (tb + 0.25, "abierta")])}}
+    nieg = 3 * math.sin(t * 7) * (0.2 < t < tb - 0.2)
+    rig = dict(cabeza=nieg - 3 * sob, lean=-4 * sob, bob=-8 * resp, squash=0.07 * resp, brazos=br, en_cabeza=flor_cabeza(),
+               mirar=claves(t, [(0, (0.0, 0.0)), (tb, (0.0, 0.0)), (tb + 0.12, (0.95, -0.1))]),
+               asomar=claves(t, [(0, 0.6), (0.5, 0.0), (tb, 0.0), (tb + 0.1, 1.0)]),
+               copete_esc=1.0 + 0.3 * sob * (1 - 0.4 * tramo(t, tb + 0.6, 0.6)) + 0.08 * resp)
+    _post(im, t, rig, brow=claves(t, [(0, 0.5), (tb, 0.5), (tb + 0.1, 1.4)]), burbuja=tramo(t, tb, 0.15) * 1.0 if t >= tb else 0)
+    z = claves(t, [(0, 1.42), (tb, 1.45), (tb + 0.1, 1.08)])
+    foco = claves(t, [(0, (380, 775)), (tb, (380, 790)), (tb + 0.1, (580, 760))])
+    return encuadre(z, foco) + (6 * math.exp(-6 * (t - tb)) if t >= tb else 0,)
+def p7_ev(pal, D):
+    ESCENA["palabras"] = pal; tb = p7_tiempos(); return [("scratch", tb), ("pop", tb + 0.05)]
+def p7_dur(pal):
+    ESCENA["palabras"] = pal; return p7_tiempos() + 1.7
+
+# 8. "El florero de la abuela? Ni idea.": la mano esconde un pedazo detras del cuerpo (pero asoma)
+def p8(im, d, t, D):
+    esc = (338, 560)
+    hombro = 0.5 + 0.5 * math.sin(min(1, max(0, (t - _palabra(4, 1.4)) / 0.5)) * math.pi)
+    enc = tramo(t, _palabra(4, 1.4) - 0.05, 0.25) * (1 - tramo(t, _palabra(4, 1.4) + 0.7, 0.3))
+    br = {"der": {"mano": esc, "ang": 0.6, "dedos": GESTOS["puno"], "detras": True,
+                  "objetos": [pedazo_mano(esc)]},
+          "izq": {"mano": _mix((205, 560), (150, 470), enc), "ang": lerp(2.2, 3.4, enc), "dedos": gesto(t, [(0, "relajada"), (_palabra(4, 1.4), "abierta")])}}
+    mir = claves(t, [(0, (0.9, -0.1)), (_palabra(4, 1.4) - 0.1, (0.9, -0.1)), (_palabra(4, 1.4) + 0.2, (0.0, 0.0))])
+    rig = dict(cabeza=claves(t, [(0, 4), (_palabra(4, 1.4), 4), (_palabra(4, 1.4) + 0.2, -8)]), lean=-2 * enc, brazos=br,
+               en_cabeza=flor_cabeza(), mirar=mir, asomar=0.0, bob=-6 * enc)
+    _post(im, t, rig, brow=claves(t, [(0, 0.9), (_palabra(4, 1.4), 1.3)]))
+    z = claves(t, [(0, 1.22), (D, 1.28)])
+    return encuadre(z, (420, 760)) + (0,)
+
+# 9. "Yo estaba aca, estudiando. Tranquilo.": libro al reves en una mano, el pedazo asoma atras
+def libro(h):
+    def f(d):
+        x, y = h[0] - 6, h[1] - 10
+        d.rectangle([x - 70, y - 95, x + 70, y + 60], fill=(200, 60, 60), outline=BLACK, width=7)
+        d.line([(x, y - 95), (x, y + 60)], fill=BLACK, width=5)
+    return f
+def p9(im, d, t, D):
+    esc = (338, 560)
+    pt = _palabra(4, 1.6)
+    k = tramo(t, 0.0, 0.25)
+    calma = tramo(t, pt - 0.1, 0.2)
+    hl = _mix((205, 560), (232, 545), k)
+    hl = _mix(hl, (180, 430 + 18 * math.sin(max(0, t - pt) * 14)), calma)
+    br = {"der": {"mano": (esc[0], esc[1] + 4 * math.sin(t * 3)), "ang": 0.6, "dedos": GESTOS["puno"], "detras": True,
+                  "objetos": [pedazo_mano((esc[0], esc[1] + 4 * math.sin(t * 3)))]},
+          "izq": {"mano": hl, "ang": lerp(-1.2, -2.0, calma), "dedos": GESTOS["puno"] if calma < 0.5 else GESTOS["abierta"]}}
+    objs = [] if calma > 0.5 else [libro(hl)]
+    rig = dict(brazos=br, objetos=objs, en_cabeza=flor_cabeza(), mirar=claves(t, [(0, (-0.3, -0.5)), (pt, (-0.3, -0.5)), (pt + 0.2, (0.0, 0.0))]),
+               cabeza=claves(t, [(0, -6), (pt, -6), (pt + 0.2, 2)]) + 2 * math.sin(t * 2.2), lean=-1)
+    _post(im, t, rig, brow=1.2)
+    if calma <= 0.5:                            # titulo del libro al reves
+        dd = ImageDraw.Draw(im); c = fap((hl[0] - 6, hl[1] - 30), 240)
+        tl = Image.new("RGBA", (160, 60), (0, 0, 0, 0)); ImageDraw.Draw(tl).text((10, 4), "MATE", font=F(46), fill=WHITE, stroke_width=3, stroke_fill=BLACK)
+        tl = tl.rotate(180); im.alpha_composite(tl, (int(c[0] - 80), int(c[1] - 30)))
+    z = claves(t, [(0, 1.25), (D, 1.3)])
+    return encuadre(z, (420, 760)) + (0,)
+
+# 10. "Que flor? No veo ninguna flor.": la camara va al copete; cae un petalo; mira para arriba
+def p10_t(): return _fin_frase(0.35)
+def p10(im, d, t, D):
+    tp = p10_t()
+    caida = 0.0; falta = 0
+    if t >= tp + 0.9: falta = 1
+    caida = 38 * tramo(t, tp + 1.15, 0.5)
+    arriba = tramo(t, tp + 1.25, 0.3)
+    mir = claves(t, [(0, (0.0, 0.0)), (tp, (0.0, 0.0)), (tp + 0.35, (0.2, -0.9)), (tp + 0.9, (0.15, 0.6)), (tp + 1.25, (0.15, 0.6)), (tp + 1.5, (0.2, -1.0))])
+    rig = dict(en_cabeza=flor_cabeza(caida, falta), mirar=mir, asomar=claves(t, [(0, 0.0), (tp, 0.0), (tp + 0.15, 1.0)]),
+               cabeza=claves(t, [(0, 3), (tp, 3), (tp + 1.5, -4)]),
+               brazos={"izq": {"mano": (230, 600), "ang": 2.0, "dedos": GESTOS["relajada"]},
+                       "der": {"mano": (338, 560), "ang": 0.6, "dedos": GESTOS["puno"], "detras": True, "objetos": [pedazo_mano((338, 560))]}})
+    _post(im, t, rig, brow=claves(t, [(0, 0.9), (tp, 0.9), (tp + 1.3, -0.4)]))
+    dd = ImageDraw.Draw(im)
+    if tp + 0.35 <= t < tp + 1.6:               # el petalo cae haciendo zigzag delante de las gafas
+        u = t - tp - 0.35; cr = fap((370, 110), 240)
+        x = cr[0] + 40 * math.sin(u * 7); y = cr[1] + 330 * u
+        dd.ellipse([x - 14, y - 10, x + 14, y + 10], fill=(250, 140, 40), outline=BLACK, width=4)
+    z = claves(t, [(0, 1.25), (tp - 0.2, 1.85), (D, 1.92)])
+    foco = claves(t, [(0, (420, 760)), (tp - 0.2, (380, 640)), (D, (380, 630))])
+    return encuadre(z, foco) + (0,)
+def p10_ev(pal, D):
+    ESCENA["palabras"] = pal; tp = p10_t(); return [("cricket", tp), ("rimshot", tp + 1.5)]
+def p10_dur(pal):
+    ESCENA["palabras"] = pal; return p10_t() + 1.9 + 1.4
+
+def florero_hud(im, t, i, tl, D):
+    if i == len(FLORERO_ESC) - 1 and tl > D - 1.6:
+        k = tramo(tl, D - 1.6, 0.25)
+        d = ImageDraw.Draw(im)
+        y0 = 1420 + 40 * (1 - k)
+        d.rounded_rectangle([110, y0, 970, y0 + 150], radius=40, fill=(220, 40, 60), outline=BLACK, width=8)
+        f = F(84); tw = d.textlength("SUSCRIBITE PARA MÁS", font=f)
+        d.text(((W - tw) / 2, y0 + 22), "SUSCRIBITE PARA MÁS", font=f, fill=WHITE, stroke_width=5, stroke_fill=BLACK)
+
+FLORERO_ESC = [
+    S("Ahí va... *¡adentro!* Obvio.", p1, _ev_tiro(p1_t)),
+    S("Tres metros. *Facilísimo.*", p2, _ev_tiro(p2_t), dur=lambda pal: (ESCENA.update(palabras=pal), p2_t() + 0.44 + 0.55 + 0.45)[1]),
+    S("Mirá, mirá. Ahora *sin mirar.*", p3, _ev_tiro(p3_t), dur=lambda pal: (ESCENA.update(palabras=pal), p3_t() + 0.44 + 0.55 + 0.75)[1]),
+    S("Soy una *leyenda* del bollo de papel.", p4, [("cash", 0.25)]),
+    S("Y ahora... el tiro *imposible.*", p5, [("riser", 0.0)], quiet=True),
+    S("Ahí va...", p6, p6_ev, quiet=True, dur=p6_dur),
+    S("Eso... *no pasó.*", p7, p7_ev, quiet=True, dur=p7_dur),
+    S("¿El florero de la abuela? *Ni idea.*", p8, [("tick", 0.6)], quiet=True),
+    S("Yo estaba acá, estudiando. *Tranquilo.*", p9, [("tick", 0.3)], quiet=True),
+    S("¿Qué flor? No veo *ninguna flor.*", p10, p10_ev, quiet=True, dur=p10_dur),
+]
+
+
 STORIES = {"saltar": ("Pato Clip - Todos saltamos", SALTO), "uruguay": ("Pato Clip - Todos a Uruguay", URUGUAYS),
            "dormir": ("Pato Clip - Nunca dormir", DORMIR),
            "herencia": ("Pato Clip - 100 millones en 24 horas", HERENCIA, herencia_hud),
-           "pulso": ("Pato Clip - Pulso impecable (prueba)", PULSO)}
+           "pulso": ("Pato Clip - Pulso impecable (prueba)", PULSO),
+           "florero": ("Pato Clip - El tiro imposible", FLORERO_ESC, florero_hud)}
 
 # ---------------------------------------------------------------- timing / subs
 def plan(scenes):
@@ -661,6 +1110,11 @@ def synth(events, total, quiet=()):
         "rimshot": lambda: np.concatenate([lp(noise(0.06), 2) * env(int(0.06 * SR), 0.001, 0.05), np.zeros(int(0.1 * SR)),
                                            lp(noise(0.06), 2) * env(int(0.06 * SR), 0.001, 0.05), np.zeros(int(0.08 * SR)),
                                            (lp(noise(0.7), 2) * 0.6 + tone(330, 330, 0.7) * 0.3) * np.exp(-np.linspace(0, 5, int(0.7 * SR)))]),
+        "crash": lambda: (lp(noise(0.9), 2) * np.exp(-np.linspace(0, 7, int(0.9 * SR))) * 1.2
+                          + np.concatenate([sum(tone(f, f, 0.6) * np.exp(-np.linspace(0, 9, int(0.6 * SR))) for f in (2600, 3700, 5100)) * 0.25,
+                                            np.zeros(int(0.9 * SR) - int(0.6 * SR))])
+                          + tone(140, 50, 0.9) * np.exp(-np.linspace(0, 8, int(0.9 * SR))) * 0.8),
+        "swish": lambda: lp(noise(0.25), 6) * np.sin(np.linspace(0, np.pi, int(0.25 * SR))) * 1.4,
         "weird": lambda: (tone(300, 900, 2.5) * (0.5 + 0.5 * np.sin(np.linspace(0, 60, int(2.5 * SR))))) * env(int(2.5 * SR), 0.2, 0.5) * 0.4,
     }
     for name, t, g in events:
@@ -703,8 +1157,10 @@ def plan_bounds(scenes, audio, bfile):
 def alargar(timeline, total, audio):
     """Escenas con dur minima: corre las siguientes y mete silencio en la voz para no desincronizar."""
     out, shift, pads = [], 0.0, []
-    for a, b, sc in timeline:
-        extra = max(0.0, (sc.get("dur") or 0) - (b - a))
+    for n, (a, b, sc) in enumerate(timeline):
+        dmin = sc.get("dur") or 0
+        if callable(dmin): dmin = dmin(WORDT[n] if WORDT else None)   # duracion segun los tiempos de la frase
+        extra = max(0.0, dmin - (b - a))
         out.append((a + shift, b + shift + extra, sc))
         if extra: pads.append((b, extra))
         shift += extra
@@ -742,8 +1198,12 @@ def render(key, audio=None, out_dir=".", bounds=None, solo=None, fotos=None):
             c = cs[-1]; cs[-1] = (c[0], min(c[1], a + 0.1 + WORDT[n][-1][1] + 0.45), c[2], c[3])
         chunks += cs
         events.append(("whoosh", max(0, a - 0.15), 0.5))
-        for name, f in sc["ev"]:
-            events.append((name, a + f * (b - a), 1.0))
+        if callable(sc["ev"]):        # sonidos en segundos desde el inicio de la escena (sincronizados con la actuacion)
+            for e in sc["ev"](WORDT[n] if WORDT else None, b - a):
+                events.append((e[0], a + e[1], e[2] if len(e) > 2 else 1.0))
+        else:
+            for name, f in sc["ev"]:
+                events.append((name, a + f * (b - a), 1.0))
     anim.CHUNKS = chunks
     def cuadro(t):
         a, b, sc = next(((a, b, s) for a, b, s in timeline if a <= t < b), timeline[-1])
@@ -789,8 +1249,9 @@ if __name__ == "__main__":
     #      previsualizar escenas sueltas sin voz: --solo 3,4     fotogramas de control: --fotos 1.5,2.0
     import argparse
     ap = argparse.ArgumentParser(); ap.add_argument("keys", nargs="*"); ap.add_argument("--audio"); ap.add_argument("--bounds"); ap.add_argument("--out", default=".")
-    ap.add_argument("--solo"); ap.add_argument("--fotos")
+    ap.add_argument("--solo"); ap.add_argument("--fotos"); ap.add_argument("--fps", type=int)
     a = ap.parse_args(ARGS)
+    if a.fps: FPS = anim.FPS = a.fps          # 60 fps para movimiento mas fluido (mas lento de renderizar)
     solo = [int(x) for x in a.solo.split(",")] if a.solo else None
     fotos = [float(x) for x in a.fotos.split(",")] if a.fotos else None
     for k in a.keys or list(STORIES):

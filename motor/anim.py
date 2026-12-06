@@ -256,7 +256,9 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
       Cuerpo elastico: baja (px, flexiona las rodillas con los pies en el piso), recoger (px, sube los pies: en el aire),
       squash (-0.3..0.3: + estira hacia arriba, - aplasta; conserva el volumen, ancla en los pies),
       copete (grados, inercia de las plumas) y copete_esc (estiramiento de las plumas), panza (0.9..1.1, rebote).
-      Cada brazo puede llevar "dedos": (pulgar, indice, medio, menique) para los gestos.
+      Cada brazo puede llevar "dedos": (pulgar, indice, medio, menique) para los gestos, y "detras": True para
+      esconder la mano detras del cuerpo (con "objetos": [funcion(d)] que se esconden con ella).
+      en_cabeza: funcion(d, o) que dibuja algo pegado a la cabeza (gira con ella); o = desplazamiento de la cabeza.
     Sin rig el dibujo es el de siempre."""
     body = body or CUERPO
     R = rig or {}
@@ -303,6 +305,18 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
         d.line([a, b, c], fill=BLACK, width=lw, joint="curve")
         fx, fy = c
         d.polygon([(fx - 40, fy + 22), (fx + 40, fy + 22), (fx + 4, fy - 6)], fill=ORANGE, outline=BLACK, width=6)
+    # brazos escondidos detras del cuerpo (rig brazos[lado]["detras"]): se dibujan antes del torso
+    detras = set()
+    if rig:
+        hs0 = hombros(lean, bob, body, baja)
+        for lado, b in R.get("brazos", {}).items():
+            if b and b.get("detras"):
+                detras.add(lado)
+                e, h = ik2(hs0[lado], b["mano"], codo=b.get("codo", "abajo"), lado=-1 if lado == "izq" else 1)
+                d.line(_curva(hs0[lado], e, h), fill=BLACK, width=lw - 2, joint="curve")
+                for fn in b.get("objetos", ()):
+                    fn(d)
+                mano(d, h, b.get("ang", 0.0), b.get("grip", 0.3), b.get("ancho", 34), dedos=b.get("dedos"))
     # torso
     if body == "panza":   # UNA sola forma: relleno blanco plano + contorno como el de la cabeza
         br = (1 + (0.02 * math.sin(t * 2.4) if rig else 0)) * R.get("panza", 1.0)
@@ -336,9 +350,13 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
         if rig and abs(tilt) > 0.05:
             hl = Image.new("RGBA", (600, 900), (0, 0, 0, 0))
             _cabeza(ImageDraw.Draw(hl), mouth, brow, glasses, bandage, o, f, R.get("asomar", 0.0), mir, cop)
+            if R.get("en_cabeza"):
+                R["en_cabeza"](ImageDraw.Draw(hl), o)
             im.alpha_composite(hl.rotate(-tilt, resample=Image.BICUBIC, center=neck))
         else:
             _cabeza(d, mouth, brow, glasses, bandage, o, f, R.get("asomar", 0.0), mir, cop)
+            if R.get("en_cabeza"):
+                R["en_cabeza"](d, o)
     cop = (R.get("copete", 0.0), R.get("copete_esc", 1.0))
     if not rig:
         hs = hombros(0.0, 0.0, body)
@@ -353,6 +371,8 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
     hs = hombros(lean, bob, body, baja); manos_ = []
     for lado, (elbow, hand) in zip(("izq", "der"), legacy):
         b = R.get("brazos", {}).get(lado)
+        if lado in detras:
+            continue
         if b:
             e, h = ik2(hs[lado], b["mano"], codo=b.get("codo", "abajo"), lado=-1 if lado == "izq" else 1)
             d.line(_curva(hs[lado], e, h), fill=BLACK, width=lw - 2, joint="curve")

@@ -289,3 +289,49 @@ def mezclar_emociones(t, keys, trans=0.3):
         br[lado] = {"mano": _mix(x["mano"], y["mano"], k), "ang": lerp(x["ang"], y["ang"], k), "dedos": _mix(x["dedos"], y["dedos"], k)}
     r["brazos"] = br
     return r
+
+
+# ------------------------------------------------------------------ lanzar un objeto
+class Lanzamiento:
+    """Tirar algo con una mano: carga (la mano va atras y arriba, el cuerpo se inclina hacia atras) -> latigazo
+    (arco hacia adelante) -> suelta -> el objeto vuela en parabola -> la mano sigue de largo (follow through) y vuelve.
+    mano: "izq" | "der". inicio: cuando empieza a cargar. carga: segundos de anticipacion. suelta: segundos del
+    latigazo hasta soltar. objetivo: (x, y) en PANTALLA donde cae; vuelo: segundos en el aire; altura: px del arco.
+    a_pantalla: funcion (x, y) de la capa -> pantalla (la escena sabe donde esta el pato).
+    estado(t) -> mano (capa), ang, dedos, lean (extra), objeto ("mano" | (x, y) pantalla | None), rot (giro del objeto)."""
+
+    def __init__(self, mano, inicio, objetivo, a_pantalla, carga=0.35, suelta=0.12, vuelo=0.7, altura=260,
+                 atras=(-50, -120), adelante=(120, -60), sostener=(70, 30)):
+        self.lado, self.t0, self.obj, self.ap = mano, inicio, objetivo, a_pantalla
+        self.carga, self.dsu, self.vuelo, self.alt = carga, suelta, vuelo, altura
+        s = 1 if mano == "der" else -1
+        r = REPOSO[mano]
+        self.p_sost = (r[0] + s * sostener[0] * 0.4, r[1] - 90 + sostener[1])       # sostiene el objeto adelante
+        self.p_atras = (r[0] + s * atras[0], r[1] + atras[1] - 90)
+        self.p_ade = (r[0] + s * adelante[0], r[1] + adelante[1] - 90)
+        self.t_suelta = inicio + carga + suelta
+
+    def estado(self, t):
+        t0, tc, ts = self.t0, self.t0 + self.carga, self.t_suelta
+        if t < t0:
+            return dict(mano=self.p_sost, ang=-1.4, dedos=GESTOS["puno"], lean=0.0, objeto="mano", rot=0.0)
+        if t < tc:                                                    # carga: ease in hacia atras
+            k = math.sin((t - t0) / self.carga * math.pi / 2) ** 2
+            return dict(mano=_mix(self.p_sost, self.p_atras, k), ang=-1.4 - 0.8 * k, dedos=GESTOS["puno"],
+                        lean=-5 * k, objeto="mano", rot=0.0)
+        if t < ts:                                                    # latigazo: arco rapido hacia adelante
+            k = ((t - tc) / self.dsu) ** 2
+            m = _mix(self.p_atras, self.p_ade, k)
+            m = (m[0], m[1] - 40 * math.sin(math.pi * k))
+            return dict(mano=m, ang=-2.2 + 2.0 * k, dedos=GESTOS["puno"], lean=-5 + 11 * k, objeto="mano", rot=0.0)
+        u = t - ts                                                    # soltó: dedos se abren, brazo sigue y vuelve
+        k = tramo(t, ts, 0.5)
+        m = _mix(self.p_ade, REPOSO[self.lado], k)
+        ab = gesto(u, [(0, "puno"), (0.08, "abierta"), (0.45, "abierta"), (0.6, "relajada")])
+        lean = 6 * (1 - k) * math.exp(-2 * u)
+        if u < self.vuelo:
+            f = u / self.vuelo
+            a = self.ap(self.p_ade); b = self.obj
+            p = (lerp(a[0], b[0], f), lerp(a[1], b[1], f) - self.alt * 4 * f * (1 - f))
+            return dict(mano=m, ang=-0.2, dedos=ab, lean=lean, objeto=p, rot=720 * f)
+        return dict(mano=m, ang=-0.2 if k < 1 else 1.57, dedos=ab, lean=lean, objeto=None, rot=0.0)
