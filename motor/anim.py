@@ -30,8 +30,29 @@ def lerp(a, b, t):
     return a + (b - a) * t
 
 # ------------------------------------------------------------------ duck
-def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=False, arm=None):
-    """Devuelve una capa RGBA 600x900 con el pato. Cadera en (300,620)."""
+CUERPO = _os.environ.get("PATO_CUERPO", "palo")   # "palo" (original) o "panza" (torso ovalado, en prueba)
+
+def torso_pts(cx=300, top=432, bot=636, rx=64, n=48):
+    """Silueta del torso: ovalo con forma de huevo (mas ancho abajo = panza suave)."""
+    cy, ry = (top + bot) / 2, (bot - top) / 2
+    pts = []
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        v = (1 + math.sin(a)) / 2                    # 0 arriba, 1 abajo
+        w = rx * (0.80 + 0.30 * v ** 1.4)            # hombros suaves, panza redondeada
+        pts.append((cx + w * math.cos(a), cy + ry * math.sin(a)))
+    return pts
+
+def torso_half(y, top=432, bot=636, rx=64):
+    """Medio ancho del torso a la altura y (para enganchar brazos y piernas al borde)."""
+    cy, ry = (top + bot) / 2, (bot - top) / 2
+    s_ = max(-1.0, min(1.0, (y - cy) / ry)); v = (1 + s_) / 2
+    return rx * (0.80 + 0.30 * v ** 1.4) * math.sqrt(max(0.0, 1 - s_ * s_))
+
+def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=False, arm=None, body=None):
+    """Devuelve una capa RGBA 600x900 con el pato. Cadera en (300,620).
+    body: "palo" (cuerpo original de linea) o "panza" (torso ovalado); por defecto CUERPO."""
+    body = body or CUERPO
     im = Image.new("RGBA", (600, 900), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     hip = (300, 620)
@@ -49,12 +70,19 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
     else:
         sw = math.sin(t * 6) * 8 if pose == "float" else 0
         legs = [((300, 620), (265 - sw, 700), (245 - sw, 785)), ((300, 620), (335 + sw, 700), (355 + sw, 785))]
+    if body == "panza":
+        legs = [((278, 600), legs[0][1], legs[0][2]), ((322, 600), legs[1][1], legs[1][2])]
     for a, b, c in legs:
         d.line([a, b, c], fill=BLACK, width=lw, joint="curve")
         fx, fy = c
         d.polygon([(fx - 40, fy + 22), (fx + 40, fy + 22), (fx + 4, fy - 6)], fill=ORANGE, outline=BLACK, width=6)
     # torso
-    d.line([hip, neck], fill=BLACK, width=lw + 2)
+    if body == "panza":
+        d.polygon(torso_pts(), fill=(222, 224, 228))                         # sombra suave = volumen
+        d.polygon(torso_pts(cx=294, top=436, bot=626, rx=58), fill=WHITE)    # luz arriba-izquierda
+        d.polygon(torso_pts(), outline=BLACK, width=10)
+    else:
+        d.line([hip, neck], fill=BLACK, width=lw + 2)
     # brazos
     arms = arm or {
         "stand": [((235, 540), (215, 610)), ((365, 540), (385, 610))],
@@ -71,7 +99,10 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
         "jump": [((220, 450), (170, 360)), ((380, 450), (430, 360))],
     }.get(pose, [((235, 540), (215, 610)), ((365, 540), (385, 610))])
     for elbow, hand in arms:
-        d.line([sh, elbow, hand], fill=BLACK, width=lw - 2, joint="curve")
+        s0 = sh
+        if body == "panza":   # hombro en el borde del torso, del lado hacia donde va el codo
+            s0 = (300 + (1 if elbow[0] >= 300 else -1) * (torso_half(484) - 4), 484)
+        d.line([s0, elbow, hand], fill=BLACK, width=lw - 2, joint="curve")
         d.ellipse([hand[0] - 17, hand[1] - 17, hand[0] + 17, hand[1] + 17], fill=WHITE, outline=BLACK, width=6)
     # cabeza
     cx, cy, r = 300, 300, 128
