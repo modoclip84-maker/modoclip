@@ -138,3 +138,154 @@ class Agarre:
     def brazo(e):
         """Entrada del rig (duck_layer rig["brazos"][lado]) a partir de un estado."""
         return {"mano": e["mano"], "ang": e["ang"], "grip": e["grip"], "ancho": e["ancho"]}
+
+
+# ------------------------------------------------------------------ gestos de manos
+# Curvatura por dedo: (pulgar, indice, medio, menique); 0 = estirado, 1 = doblado en la palma.
+GESTOS = {
+    "abierta": (0.0, 0.0, 0.0, 0.0),   # mostrar la palma, "pará", explicar
+    "relajada": (0.35, 0.3, 0.35, 0.45),
+    "puno": (1.0, 1.0, 1.0, 1.0),
+    "senalar": (0.9, 0.0, 1.0, 1.0),
+    "pulgar": (0.0, 1.0, 1.0, 1.0),    # pulgar arriba: usar ang 0 o pi (dedos horizontales)
+    "uno": (1.0, 0.0, 1.0, 1.0),
+    "dos": (1.0, 0.0, 0.0, 1.0),
+    "tres": (1.0, 0.0, 0.0, 0.0),
+    "garra": (0.5, 0.55, 0.55, 0.6),   # frustracion / tension
+}
+
+
+def gesto(t, keys):
+    """Curvaturas de los dedos en el tiempo t a partir de claves [(tiempo, "gesto" o tupla), ...].
+    Entre gestos cada dedo se mueve por su cuenta (no hay saltos). Devuelve la tupla para rig brazos[...]["dedos"]."""
+    return claves(t, [(tk, GESTOS[g] if isinstance(g, str) else g) for tk, g in keys])
+
+
+# ------------------------------------------------------------------ resortes (follow through / overlap)
+class Resorte:
+    """Oscilador amortiguado que persigue un objetivo: lo que cuelga o rebota llega tarde y se pasa (copete,
+    panza, cola de un objeto). objetivo: funcion t -> valor. frec (Hz) y amort (0..1, 1 = sin rebote).
+    Se integra con paso fijo desde t=0 (determinista: el mismo t da siempre el mismo valor, en cualquier orden)."""
+
+    def __init__(self, objetivo, frec=2.5, amort=0.25, dt=1 / 240):
+        self.obj, self.w, self.z, self.dt = objetivo, 2 * math.pi * frec, amort, dt
+        self._t, self._x, self._v = 0.0, objetivo(0.0), 0.0
+
+    def __call__(self, t):
+        if t < self._t:
+            self._t, self._x, self._v = 0.0, self.obj(0.0), 0.0
+        while self._t + self.dt <= t:
+            a = self.w * self.w * (self.obj(self._t) - self._x) - 2 * self.z * self.w * self._v
+            self._v += a * self.dt; self._x += self._v * self.dt; self._t += self.dt
+        return self._x
+
+    def atraso(self, t):
+        """Cuanto se queda atras (valor del resorte menos el objetivo): sirve como angulo de inercia."""
+        return self(t) - self.obj(t)
+
+
+# ------------------------------------------------------------------ salto con anticipacion y aterrizaje
+class Salto:
+    """Anticipacion (se agacha y se aplasta) -> impulso (se estira) -> vuelo (arco) -> aterrizaje (se aplasta)
+    -> asentarse (rebote chico). La escena decide cuando, que tan alto y cuanto dura el vuelo.
+    estado(t) devuelve: alto (px de pantalla hacia arriba), baja, squash, recoger, en_aire."""
+
+    def __init__(self, inicio, alto=220, vuelo=0.55, prepara=0.22, asienta=0.45, fuerza=1.0):
+        self.t0, self.alto, self.vuelo, self.prep, self.asienta, self.k = inicio, alto, vuelo, prepara, asienta, fuerza
+        self.despega = inicio + prepara
+        self.aterriza = self.despega + vuelo
+
+    def estado(self, t):
+        k = self.k
+        if t < self.t0 or t > self.aterriza + self.asienta:
+            return dict(alto=0.0, baja=0.0, squash=0.0, recoger=0.0, en_aire=False)
+        if t < self.despega:                                     # anticipacion: baja con ease in
+            u = (t - self.t0) / self.prep
+            e = math.sin(u * math.pi / 2) ** 2
+            return dict(alto=0.0, baja=46 * k * e, squash=-0.12 * k * e, recoger=0.0, en_aire=False)
+        if t < self.aterriza:                                    # vuelo: parabola; se estira al salir y al caer
+            u = (t - self.despega) / self.vuelo
+            h = 4 * u * (1 - u)
+            st = 0.12 * k * (max(0.0, 1 - u / 0.35) ** 2) + 0.07 * k * (max(0.0, (u - 0.75) / 0.25) ** 2)
+            rec = 34 * k * math.sin(math.pi * min(1.0, u * 1.15))
+            return dict(alto=self.alto * h, baja=0.0, squash=st, recoger=rec, en_aire=True)
+        u = (t - self.aterriza) / self.asienta                  # aterrizaje: aplasta y rebota amortiguado
+        osc = math.exp(-5.5 * u) * math.cos(u * 2.6 * math.pi)
+        return dict(alto=0.0, baja=40 * k * max(0.0, osc), squash=-0.13 * k * osc, recoger=0.0, en_aire=False)
+
+
+# ------------------------------------------------------------------ emociones de cuerpo completo
+# Cada emocion mueve TODO el cuerpo (no solo la cara): inclinacion, cabeza, peso, cejas, mirada, manos y ritmo.
+# manos: (izq, der) como (x, y, gesto, ang) en coordenadas de la capa; None = brazo de la pose.
+EMOCIONES = {
+    "neutral":      dict(lean=0, cabeza=0, bob=0, baja=0, brow=0.2, mirar=(0, 0), squash=0.0, temblor=0, ritmo=1.0,
+                         manos=(None, None)),
+    "alegria":      dict(lean=-2, cabeza=-6, bob=-4, baja=0, brow=0.9, mirar=(0, -0.1), squash=0.05, temblor=0, ritmo=2.2,
+                         manos=((170, 470, "abierta", -2.4), (430, 470, "abierta", -0.7))),
+    "entusiasmo":   dict(lean=0, cabeza=-4, bob=-6, baja=0, brow=1.0, mirar=(0, -0.15), squash=0.08, temblor=0, ritmo=3.0,
+                         manos=((180, 400, "puno", -1.6), (420, 400, "puno", -1.6))),
+    "enojo":        dict(lean=6, cabeza=4, bob=6, baja=14, brow=-1.0, mirar=(0.1, 0.1), squash=-0.05, temblor=2.5, ritmo=0.8,
+                         manos=((205, 600, "puno", 1.57), (395, 600, "puno", 1.57))),
+    "confusion":    dict(lean=-3, cabeza=-12, bob=0, baja=0, brow=0.5, mirar=(-0.2, -0.3), squash=0.0, temblor=0, ritmo=0.7,
+                         manos=(None, (360, 250, "garra", -2.2))),   # se rasca la cabeza
+    "sarcasmo":     dict(lean=-5, cabeza=7, bob=2, baja=0, brow=0.6, mirar=(0.5, 0), squash=0.0, temblor=0, ritmo=0.6,
+                         manos=((190, 560, "relajada", 2.6), (420, 540, "abierta", -0.4))),
+    "sorpresa":     dict(lean=-6, cabeza=-3, bob=-8, baja=0, brow=1.4, mirar=(0, 0), squash=0.12, temblor=0, ritmo=1.5,
+                         manos=((160, 430, "abierta", -2.2), (440, 430, "abierta", -0.9))),
+    "verguenza":    dict(lean=3, cabeza=10, bob=10, baja=8, brow=0.3, mirar=(-0.3, 0.4), squash=-0.06, temblor=0, ritmo=0.5,
+                         manos=((265, 300, "abierta", -1.4), (335, 300, "abierta", -1.7))),   # se tapa la cara
+    "frustracion":  dict(lean=4, cabeza=6, bob=8, baja=6, brow=-0.7, mirar=(0, 0.2), squash=-0.04, temblor=1.5, ritmo=0.9,
+                         manos=((200, 380, "garra", -1.8), (400, 380, "garra", -1.3))),
+    "aburrimiento": dict(lean=-4, cabeza=12, bob=14, baja=6, brow=-0.2, mirar=(-0.4, 0.3), squash=-0.07, temblor=0, ritmo=0.35,
+                         manos=(None, None)),
+    "preocupacion": dict(lean=2, cabeza=-5, bob=4, baja=4, brow=0.8, mirar=(0.3, 0.1), squash=-0.03, temblor=1.0, ritmo=1.2,
+                         manos=((270, 520, "relajada", -0.3), (330, 520, "relajada", -2.8))),
+}
+_NUM = ("lean", "cabeza", "bob", "baja", "brow", "squash", "temblor", "ritmo")
+
+
+def emocion(nombre, t, intensidad=1.0, base="neutral"):
+    """Rig parcial de una emocion (mezclada con `base` segun intensidad) con su movimiento de espera propio:
+    cada emocion se balancea a su ritmo (aburrido lento, entusiasmado rapido). Devuelve dict con lean, cabeza,
+    bob, baja, brow, mirar, squash y brazos (con dedos); la escena puede pisar cualquier valor."""
+    a, b = EMOCIONES[base], EMOCIONES[nombre]
+    k = max(0.0, min(1.0, intensidad))
+    r = {c: lerp(a[c], b[c], k) for c in _NUM}
+    r["mirar"] = tuple(lerp(x, y, k) for x, y in zip(a["mirar"], b["mirar"]))
+    w = r["ritmo"]
+    r["lean"] += 1.5 * math.sin(t * 1.3 * w); r["cabeza"] += 2.0 * math.sin(t * 1.7 * w + 0.6)
+    r["bob"] += 2.5 * max(0.0, math.sin(t * 2.0 * w)) * (w > 1.6)
+    tb = temblor(t, r["temblor"]); r["lean"] += 0.3 * tb[0]
+    brazos = {}
+    for lado, m in zip(("izq", "der"), b["manos"]):
+        if m is None:
+            continue
+        x, y, g, ang = m
+        x0, y0 = REPOSO[lado]
+        x, y = lerp(x0, x, k) + tb[0] + 3 * math.sin(t * 2.1 * w + (lado == "der")), lerp(y0, y, k) + tb[1]
+        brazos[lado] = {"mano": (x, y), "ang": ang, "dedos": tuple(lerp(p, q, k) for p, q in zip(GESTOS["relajada"], GESTOS[g]))}
+    r["brazos"] = brazos
+    return r
+
+
+def mezclar_emociones(t, keys, trans=0.3):
+    """Pasa de una emocion a otra con transicion suave: keys [(tiempo, "emocion"), ...].
+    Mezcla tambien las manos (una mano que no participa vuelve al reposo con la mano relajada)."""
+    prev, cur, t1 = keys[0][1], keys[0][1], keys[0][0]
+    for tk, e in keys:
+        if t >= tk:
+            prev, cur, t1 = cur, e, tk
+    k = tramo(t, t1, trans) if prev != cur else 1.0
+    a, b = emocion(prev, t), emocion(cur, t)
+    r = {c: lerp(a[c], b[c], k) for c in _NUM}
+    r["mirar"] = tuple(lerp(x, y, k) for x, y in zip(a["mirar"], b["mirar"]))
+    br = {}
+    for lado in ("izq", "der"):
+        x = a["brazos"].get(lado); y = b["brazos"].get(lado)
+        if x is None and y is None:
+            continue
+        rel = {"mano": REPOSO[lado], "ang": 1.57, "dedos": GESTOS["relajada"]}
+        x, y = x or rel, y or rel
+        br[lado] = {"mano": _mix(x["mano"], y["mano"], k), "ang": lerp(x["ang"], y["ang"], k), "dedos": _mix(x["dedos"], y["dedos"], k)}
+    r["brazos"] = br
+    return r

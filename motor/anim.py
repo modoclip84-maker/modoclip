@@ -68,20 +68,21 @@ def torso_pts(n=72, ancho=1.0):
         pts.append((300 + ancho * _TK * (0.55 + 0.18 * v ** 1.3) * math.cos(a), cy + ry * math.sin(a)))
     return pts
 
-def cuerpo_xf(lean=0.0, bob=0.0, body=None):
+def cuerpo_xf(lean=0.0, bob=0.0, body=None, baja=0.0):
     """Transforma un punto del torso/cabeza: inclinacion (alrededor de la cadera, o de la base del torso con panza)
-    + hundimiento (bob, px hacia abajo; la parte de arriba baja mas: el torso se aplasta un poco)."""
+    + hundimiento (bob, px hacia abajo; la parte de arriba baja mas: el torso se aplasta un poco)
+    + baja (px: todo el cuerpo de arriba baja junto; las rodillas se doblan, los pies quedan en el piso)."""
     piv = PIVOTE if (body or CUERPO) == "panza" else HIP
     def f(p):
         q = _rot(p, piv, lean)
         k = (HIP[1] - p[1]) / (HIP[1] - 300)          # 0 en la cadera, 1 en el centro de la cabeza
-        return (q[0], q[1] + bob * max(0.0, min(1.2, k)))
+        return (q[0], q[1] + bob * max(0.0, min(1.2, k)) + baja)
     return f
 
-def hombros(lean=0.0, bob=0.0, body=None):
+def hombros(lean=0.0, bob=0.0, body=None, baja=0.0):
     """Hombros (izq, der de pantalla) en coordenadas de la capa, para el rig y para acciones.py.
     Con panza salen de los costados de la parte alta del torso."""
-    f = cuerpo_xf(lean, bob, body)
+    f = cuerpo_xf(lean, bob, body, baja)
     dx = torso_half(SH_Y) - 5 if (body or CUERPO) == "panza" else 6
     return {"izq": f((300 - dx, SH_Y)), "der": f((300 + dx, SH_Y))}
 
@@ -117,12 +118,18 @@ def _dedo(d, pts, w=11):
 
 DEDO = 30          # largo de un dedo desde el centro de la palma: no cambia al cerrar (se curva, no se estira)
 
-def mano(d, p, ang=0.0, grip=None, ancho=34, r=17):
+def mano(d, p, ang=0.0, grip=None, ancho=34, r=17, dedos=None):
     """Mano blanca redonda. grip=None: la mano original (sin dedos).
     grip 0..1: 0 = abierta (3 dedos en abanico + pulgar), 1 = cerrada. Los dedos tienen largo fijo (DEDO):
     al cerrar se juntan y doblan la ultima falange; rodean lo que agarran sin estirarse.
     ancho < 20 = puño: los dedos se esconden detras de la palma (la mano redonda oficial).
-    ang: direccion de los dedos en radianes (0 = hacia la derecha de la pantalla)."""
+    ang: direccion de los dedos en radianes (0 = hacia la derecha de la pantalla).
+    dedos: (pulgar, indice, medio, menique) con 0 = estirado .. 1 = doblado dentro de la palma: control dedo por
+    dedo para los gestos (senalar, contar, pulgar arriba...; ver GESTOS en acciones.py). Tiene prioridad sobre grip."""
+    if dedos is not None:
+        _mano_dedos(d, p, ang, dedos)
+        d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], fill=WHITE, outline=BLACK, width=6)
+        return
     if grip is not None:
         g = max(0.0, min(1.0, grip))
         up = 1 if math.sin(ang + 1.4) < math.sin(ang - 1.4) else -1          # el pulgar siempre arriba
@@ -142,6 +149,32 @@ def mano(d, p, ang=0.0, grip=None, ancho=34, r=17):
             _dedo(d, [b0, kn, tip])
     d.ellipse([p[0] - r, p[1] - r, p[0] + r, p[1] + r], fill=WHITE, outline=BLACK, width=6)
 
+def _mano_dedos(d, p, ang, c):
+    """Dedos independientes. Un dedo estirado mide DEDO y se abre en abanico; al doblarse se acorta (la falange
+    se esconde detras de la palma) y la punta se curva hacia adentro: nunca se estira ni cambia de grosor."""
+    c = [max(0.0, min(1.0, v)) for v in c]
+    up = 1 if math.sin(ang + 1.4) < math.sin(ang - 1.4) else -1             # lado del pulgar (+ = perpendicular)
+    px, py = -math.sin(ang), math.cos(ang)
+    s_ = sum(1 - v for v in c[1:])                                          # dedos estirados (continuo, sin saltos)
+    abre = 0.12 + 0.28 * max(0.0, min(1.0, s_ - 1)) - 0.10 * max(0.0, min(1.0, s_ - 2))
+    for k, i in ((-up, 3), (0, 2), (up, 1)):                                  # menique atras, indice adelante
+        v = c[i]
+        Lk = DEDO * (1.04, 1.06, 0.9)[i - 1] * (1 - 0.7 * v)
+        a = ang + k * abre * (1 - v)
+        b0 = (p[0] + px * k * 11 * (1 - 0.4 * v), p[1] + py * k * 11 * (1 - 0.4 * v))
+        curl = -up * 1.7 * v
+        kn = (b0[0] + 0.62 * Lk * math.cos(a), b0[1] + 0.62 * Lk * math.sin(a))
+        tip = (kn[0] + 0.38 * Lk * math.cos(a + curl), kn[1] + 0.38 * Lk * math.sin(a + curl))
+        if Lk > 10: _dedo(d, [b0, kn, tip])
+        if v > 0.55:                                                         # dedo doblado: nudillo asomando (puño)
+            q = (b0[0] + 15 * math.cos(ang), b0[1] + 15 * math.sin(ang)); rr = 7 + 4 * min(1.0, (v - 0.55) / 0.3)
+            d.ellipse([q[0] - rr, q[1] - rr, q[0] + rr, q[1] + rr], fill=WHITE, outline=BLACK, width=5)
+    v = c[0]                                                                   # pulgar: se acuesta sobre la palma
+    ta = ang + up * (1.45 - 1.0 * v)
+    lt = 27 * (1 - 0.55 * v)
+    tp = (p[0] + lt * math.cos(ta), p[1] + lt * math.sin(ta))
+    if lt > 9: _dedo(d, [p, ((p[0] + tp[0]) / 2, (p[1] + tp[1]) / 2), tp])
+
 def vaso(d, x, y, s=1.0, nivel=0.8, ola=0.0, gotas=()):
     """Vaso lleno, centrado en (x,y). ola: inclinacion de la superficie del agua (rad); gotas: [(x,y), ...]."""
     hw_t, hw_b, hh = 36 * s, 28 * s, 58 * s
@@ -157,14 +190,18 @@ def vaso(d, x, y, s=1.0, nivel=0.8, ola=0.0, gotas=()):
     for gx, gy in gotas:
         d.ellipse([gx - 7 * s, gy - 10 * s, gx + 7 * s, gy + 8 * s], fill=(105, 185, 240), outline=BLACK, width=3)
 
-def _cabeza(d, mouth, brow, glasses, bandage, o=(0, 0), f=(0, 0), asomar=0.0, mirar=(0.0, 0.0)):
+def _cabeza(d, mouth, brow, glasses, bandage, o=(0, 0), f=(0, 0), asomar=0.0, mirar=(0.0, 0.0), copete=(0.0, 1.0)):
     """Cabeza del pato. o: desplazamiento de la cabeza; f: desplazamiento extra de la cara (giro);
     asomar 0..1: las gafas bajan y se ven los ojos (mirando hacia `mirar`)."""
     ox, oy = o; fx, fy = ox + f[0], oy + f[1]
     cx, cy, r = 300 + ox, 300 + oy, 128
     cf = 0.3 * f[0]
-    for (x0, x1, tipx, tipy) in [(250, 290, 245, 140), (280, 320, 300, 118), (310, 350, 355, 145)]:
-        d.polygon([(x0 + ox + cf, 200 + oy), (x1 + ox + cf, 200 + oy), (tipx + ox + cf, tipy + oy)], fill=WHITE, outline=BLACK, width=7)
+    cang, cesc = copete                                # inercia del copete: giro (grados) y estiramiento vertical
+    for n, (x0, x1, tipx, tipy) in enumerate([(250, 290, 245, 140), (280, 320, 300, 118), (310, 350, 355, 145)]):
+        base = ((x0 + x1) / 2 + ox + cf, 200 + oy)
+        tip = (tipx + ox + cf, base[1] + (tipy - 200) * cesc)
+        tip = _rot(tip, base, cang * (0.8 + 0.2 * n))  # cada pluma acompaña un poco distinto (overlap)
+        d.polygon([(x0 + ox + cf, 200 + oy), (x1 + ox + cf, 200 + oy), tip], fill=WHITE, outline=BLACK, width=7)
     d.ellipse([cx - r, cy - r, cx + r, cy + r], fill=WHITE, outline=BLACK, width=10)
     d.rectangle([255 + ox + cf, 185 + oy, 345 + ox + cf, 205 + oy], fill=WHITE)
     gy = 24 * asomar                                   # cuanto bajan las gafas
@@ -216,13 +253,18 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
       cabeza (grados extra de la cabeza), mirar (x,y en -1..1: gira la cara), asomar (0..1: ojos sobre las gafas),
       brazos {"izq"|"der": {"mano": (x,y), "grip": 0..1, "ang": rad, "ancho": px, "codo": "abajo"|"arriba"}},
       objetos [funcion(d)]: se dibujan detras de las manos (por ejemplo un vaso agarrado).
+      Cuerpo elastico: baja (px, flexiona las rodillas con los pies en el piso), recoger (px, sube los pies: en el aire),
+      squash (-0.3..0.3: + estira hacia arriba, - aplasta; conserva el volumen, ancla en los pies),
+      copete (grados, inercia de las plumas) y copete_esc (estiramiento de las plumas), panza (0.9..1.1, rebote).
+      Cada brazo puede llevar "dedos": (pulgar, indice, medio, menique) para los gestos.
     Sin rig el dibujo es el de siempre."""
     body = body or CUERPO
     R = rig or {}
     lean, bob = R.get("lean", 0.0), R.get("bob", 0.0)
+    baja, recoger = R.get("baja", 0.0), R.get("recoger", 0.0)
     if rig:
         bob += 2.0 * math.sin(t * 2.4)          # respiracion: todo el cuerpo de arriba acompaña
-    xf = cuerpo_xf(lean, bob, body)
+    xf = cuerpo_xf(lean, bob, body, baja)
     im = Image.new("RGBA", (600, 900), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
     hip, neck, sh = HIP, xf(NECK), xf(SH)
@@ -244,13 +286,26 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
                 for i, (a, b, c) in enumerate(legs)]
     if rig and bob:   # las rodillas absorben el peso
         legs = [(a, (b[0] + (b[0] - 300) * bob * 0.02, b[1] + bob * 0.4), c) for a, b, c in legs]
+    if rig and (baja or recoger) and pose not in ("sit", "run"):   # rodillas con largo fijo: se doblan hacia afuera
+        nl = []
+        for a, b, c in legs:
+            sg = -1 if c[0] < 300 else 1
+            c = (c[0] - sg * 0.35 * recoger, c[1] - recoger)
+            L = 0.5 * math.hypot(c[0] - a[0], c[1] - a[1] - baja + recoger) + 4
+            dd = math.hypot(c[0] - a[0], c[1] - a[1]) or 1
+            hk = math.sqrt(max(0.0, L * L - (dd / 2) ** 2))
+            m = ((a[0] + c[0]) / 2, (a[1] + c[1]) / 2)
+            nx, ny = -(c[1] - a[1]) / dd, (c[0] - a[0]) / dd
+            if nx * sg < 0: nx, ny = -nx, -ny
+            nl.append((a, (m[0] + nx * hk, m[1] + ny * hk), c))
+        legs = nl
     for a, b, c in legs:
         d.line([a, b, c], fill=BLACK, width=lw, joint="curve")
         fx, fy = c
         d.polygon([(fx - 40, fy + 22), (fx + 40, fy + 22), (fx + 4, fy - 6)], fill=ORANGE, outline=BLACK, width=6)
     # torso
     if body == "panza":   # UNA sola forma: relleno blanco plano + contorno como el de la cabeza
-        br = 1 + (0.02 * math.sin(t * 2.4) if rig else 0)
+        br = (1 + (0.02 * math.sin(t * 2.4) if rig else 0)) * R.get("panza", 1.0)
         tp = [xf(p) for p in torso_pts(ancho=br)]
         d.polygon(tp, fill=WHITE)
         d.line(tp + tp[:2], fill=BLACK, width=10, joint="curve")
@@ -280,10 +335,11 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
         mir = R.get("mirar", (0.0, 0.0)); f = (34 * mir[0], 16 * mir[1])
         if rig and abs(tilt) > 0.05:
             hl = Image.new("RGBA", (600, 900), (0, 0, 0, 0))
-            _cabeza(ImageDraw.Draw(hl), mouth, brow, glasses, bandage, o, f, R.get("asomar", 0.0), mir)
+            _cabeza(ImageDraw.Draw(hl), mouth, brow, glasses, bandage, o, f, R.get("asomar", 0.0), mir, cop)
             im.alpha_composite(hl.rotate(-tilt, resample=Image.BICUBIC, center=neck))
         else:
-            _cabeza(d, mouth, brow, glasses, bandage, o, f, R.get("asomar", 0.0), mir)
+            _cabeza(d, mouth, brow, glasses, bandage, o, f, R.get("asomar", 0.0), mir, cop)
+    cop = (R.get("copete", 0.0), R.get("copete_esc", 1.0))
     if not rig:
         hs = hombros(0.0, 0.0, body)
         for elbow, hand in legacy:
@@ -294,22 +350,26 @@ def duck_layer(pose="stand", mouth=0.0, brow=0.0, glasses=True, t=0.0, bandage=F
         return im
     # con rig: cabeza primero, despues brazos, objetos y manos (las manos pueden pasar delante de la cara)
     head(); d = ImageDraw.Draw(im)
-    hs = hombros(lean, bob, body); manos_ = []
+    hs = hombros(lean, bob, body, baja); manos_ = []
     for lado, (elbow, hand) in zip(("izq", "der"), legacy):
         b = R.get("brazos", {}).get(lado)
         if b:
             e, h = ik2(hs[lado], b["mano"], codo=b.get("codo", "abajo"), lado=-1 if lado == "izq" else 1)
             d.line(_curva(hs[lado], e, h), fill=BLACK, width=lw - 2, joint="curve")
-            manos_.append((h, b.get("ang", 0.0), b.get("grip", 0.3), b.get("ancho", 34)))
+            manos_.append((h, b.get("ang", 0.0), b.get("grip", 0.3), b.get("ancho", 34), b.get("dedos")))
         else:
             e, h = xf(elbow), xf(hand)
             s0 = sh if body != "panza" else hs[lado]
             d.line([s0, e, h], fill=BLACK, width=lw - 2, joint="curve")
-            manos_.append((h, 0.0, None, 34))
+            manos_.append((h, 0.0, None, 34, None))
     for fn in R.get("objetos", ()):
         fn(d)
-    for h, ang, g, an in manos_:
-        mano(d, h, ang, g, an)
+    for h, ang, g, an, dd in manos_:
+        mano(d, h, ang, g, an, dedos=dd)
+    sq = R.get("squash", 0.0)
+    if abs(sq) > 1e-3:   # squash & stretch con volumen constante, anclado en la planta de los pies
+        sy = 1 + sq; sx = 1 / math.sqrt(sy); fy = 807 - recoger
+        im = im.transform(im.size, Image.AFFINE, (1 / sx, 0, 300 - 300 / sx, 0, 1 / sy, fy - fy / sy), resample=Image.BICUBIC)
     return im
 
 def paste(canvas, layer, x, y, scale=1.0, rot=0.0):

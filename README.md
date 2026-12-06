@@ -18,6 +18,17 @@ rig = dict(lean=..., mirar=mirar_a(e["objeto"]), brazos={"der": Agarre.brazo(e)}
            objetos=[lambda d: vaso(d, *e["objeto"], 0.9)])
 paste(im, duck_layer("stand", rig=rig, t=t), x, y, escala)
 ```
+Gestos, cuerpo elástico y emociones (v0.4):
+```python
+from acciones import gesto, Salto, Resorte, mezclar_emociones
+e = mezclar_emociones(t, [(0, "aburrimiento"), (0.6, "sorpresa"), (2.0, "alegria")])   # cuerpo completo
+s = Salto(0.7).estado(t)                                       # anticipación, vuelo, aterrizaje
+rig = dict(lean=e["lean"], baja=e["baja"] + s["baja"], squash=e["squash"] + s["squash"], recoger=s["recoger"],
+           brazos={"der": {"mano": (450, 380), "ang": -1.3, "dedos": gesto(t, [(2.0, "uno"), (2.5, "dos")])}})
+```
+Video demostrativo de cada sesión: `python3 motor/demo.py v0.4 demos` (1920x1080, 60 fps, 5 s). Registro: `docs/VERSIONES.md`.
+Pruebas: `python3 pruebas/test_regresion.py RUTA_MOTOR_ANTERIOR` (pixel a pixel) y `python3 pruebas/hoja_visual.py salida.png`.
+
 Ejemplo completo: escena `pulso` en `stories.py` (`S(..., dur=6.1)` alarga la escena después de la frase y mete silencio en la voz).
 - `motor/tts_lines.py`, `motor/armar_voz.py`, `motor/tiempos_palabras.py`: voz local (Chatterbox) y tiempos por palabra (faster-whisper).
 - `estudio/`: proyecto Remotion para videos horizontales 1920x1080 (ver `estudio/README.md`).

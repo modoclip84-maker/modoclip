@@ -13,3 +13,6 @@ voces/
 __pycache__/
 salidas/
 renders/
+
+# videos demostrativos (se guardan en Drive, no en el repo publico)
+demos/

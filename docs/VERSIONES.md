@@ -1,0 +1,33 @@
+# Registro de versiones del motor de Pato Clip
+
+Protocolo: cada sesion de mejoras deja una version recuperable (tag git), pruebas de regresion y un video
+demostrativo de 5 s (1920x1080, 60 fps) generado con `python3 motor/demo.py <version> demos`.
+Los videos NO se suben a este repo publico: se guardan en Google Drive (carpeta "claude/Modo Clip demos").
+Estable para publicar: rama `claude/motor-pato-inicial`. Experimental: ramas `claude/...` de cada sesion.
+
+## v0.4 — 2026-12-06
+Mejoras (las 3 de mayor impacto visual que faltaban):
+1. **Manos con dedos independientes** (`mano(..., dedos=)`, `GESTOS`, `gesto()` en acciones.py): abierta, relajada, puño,
+   señalar, pulgar arriba, contar uno/dos/tres, garra. Cada dedo interpola por su cuenta; los doblados dejan el nudillo.
+2. **Cuerpo elástico**: `squash` (volumen constante, ancla en los pies), `baja` (rodillas que se doblan con largo fijo y
+   pies en el piso), `recoger` (piernas en el aire) y la acción `Salto` (anticipación → impulso estirado → vuelo →
+   aterrizaje aplastado → rebote amortiguado).
+3. **Movimiento secundario y emociones de cuerpo completo**: `Resorte` (oscilador amortiguado determinista) para
+   follow-through/overlap del copete (`copete`, `copete_esc`), rebote de panza (`panza`) y cámara suave; `EMOCIONES`
+   (11: neutral, alegría, entusiasmo, enojo, confusión, sarcasmo, sorpresa, vergüenza, frustración, aburrimiento,
+   preocupación) con `emocion()` y `mezclar_emociones()`: postura, cabeza, peso, cejas, mirada, manos y ritmo de espera.
+   Extra: sombra de contacto que se achica con la altura, temblor de cámara al aterrizar.
+
+Archivos: `motor/anim.py`, `motor/acciones.py`, `motor/demo.py` (nuevo), `pruebas/test_regresion.py` (nuevo),
+`pruebas/hoja_visual.py` (nuevo), `docs/VERSIONES.md` (nuevo).
+Pruebas: regresión pixel a pixel contra v0.3 (sin rig y con rig viejo, cuerpo panza y palo): 46/46 idénticos.
+Escena `pulso` (v0.3) renderiza igual. Hoja visual de gestos/emociones/salto revisada. Demo: 300 cuadros, 5,00 s,
+1920x1080, 60 fps, audio -16 LUFS aprox. (pico -1,5 dB).
+Render del demo: 48 s en CPU (4 núcleos) ≈ 6 cuadros/s.
+Demo: `demos/Demo_v0.4_2026-12-06.mp4` (local, fuera de git) + Google Drive.
+Pendiente: gestos en manos sincronizados con la voz automáticamente; caminar con ciclo de pasos y transferencia de
+peso; sentarse/levantarse con rig; objetos con puntos de anclaje genéricos (además del vaso); motion blur;
+render en paralelo (multiproceso) para bajar tiempos; llevar el rig nuevo a `herramientas/exportar_pato.py` (Remotion).
+
+## v0.3 — 2026-12-06 (sesión anterior)
+Rig con IK de brazos, manos con dedos para agarrar (`grip`), mirada, ojos sobre las gafas, respiración, `Agarre`, panza.
