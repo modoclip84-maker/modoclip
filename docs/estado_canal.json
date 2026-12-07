@@ -1,0 +1,14 @@
+{
+ "verificado": true,
+ "fecha": "2026-12-07",
+ "fuente": "vidIQ (vidiq_user_channels) + requisitos oficiales del Programa de Socios de YouTube",
+ "canal": {"titulo": "Modo clip", "handle": "@modoclip_01", "id": "UC7gxo6v33msXV14ioc1HCCA", "suscriptores": 17, "vistas": 7309, "videos": 17},
+ "monetizacion_activa": false,
+ "motivo": "No alcanza los umbrales del Programa de Socios: anuncios = 1.000 suscriptores + 4.000 horas de reproduccion publicas en videos largos (12 meses) o 10 M de vistas de Shorts (90 dias). El nivel de 500 suscriptores (+3 subidas en 90 dias y 3.000 h o 3 M de vistas de Shorts) da membresias y Supers, no anuncios.",
+ "integracion": {
+  "vidIQ": "subir y publicar videos, editar titulo/descripcion/etiquetas/privacidad/programacion (vidiq_update_video), estadisticas y analitica. NO puede activar la monetizacion, ni configurar anuncios ni pausas publicitarias, y no informa el estado del Programa de Socios.",
+  "YouTube Data API v3": "no tiene ningun endpoint para pausas publicitarias ni para activar anuncios (solo la API de Content ID para socios con CMS).",
+  "conclusion": "Las pausas se cargan a mano en YouTube Studio con pausas_youtube_studio.txt."
+ },
+ "como_actualizar": "Llamar vidiq_user_channels (0 creditos) y reescribir este archivo; cuando el canal entre al Programa de Socios poner monetizacion_activa: true con la fecha."
+}

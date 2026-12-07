@@ -35,4 +35,6 @@ Ejemplo completo: escena `pulso` en `stories.py` (`S(..., dur=6.1)` alarga la es
 - `herramientas/`: puente voz → Remotion, poses del pato, escenarios de Blender, masterizado y limpieza.
 - `CLAUDE.md`: reglas de producción (identidad del pato, voz, costos).
 
+- `motor/monetizacion.py` (+ `pausas.py`, `derechos.py`, `originalidad.py`): pausas publicitarias, derechos y originalidad de los videos horizontales (ver `docs/MONETIZACION.md`).
+
 Este repositorio es **público**: la muestra de voz, los audios, los videos y cualquier clave quedan fuera (ver `.gitignore`) y se guardan aparte.

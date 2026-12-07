@@ -5,6 +5,16 @@ demostrativo de 5 s (1920x1080, 60 fps) generado con `python3 motor/demo.py <ver
 Los videos NO se suben a este repo publico: se guardan en Google Drive (carpeta "claude/Modo Clip demos").
 Estable para publicar: rama `claude/motor-pato-inicial`. Experimental: ramas `claude/...` de cada sesion.
 
+
+## Monetización 1.0 — 2026-12-07
+Sistema permanente de monetización de los videos horizontales (política en `docs/MONETIZACION.md`).
+- `motor/pausas.py`: planificador de pausas publicitarias (reglas duras: nunca dentro de frase, chiste, diálogo, bloque, antes de giro/clímax, en gancho o final; puntaje por silencio, acto nuevo, fundido, cambio de lugar; programación dinámica con separación mínima 150 s y ~1 pausa cada 180 s útiles; afinado con el audio final y al segundo entero para Studio).
+- `motor/derechos.py` + `docs/licencias.json`: derechos de cada recurso; la voz clonada queda en `revisar`.
+- `motor/originalidad.py` + `docs/historial_videos.json`: repetición interna, look de plantilla y parecido con videos anteriores.
+- `motor/monetizacion.py`: duración 10-15 min, ritmo (relleno), estado del canal (`docs/estado_canal.json`), JSON + texto para YouTube Studio.
+- `herramientas/a_remotion.py`: lo corre solo (`--sin-monetizacion`, `--voz-origen`); `tipos.ts`: campos opcionales `momento`, `bloque`, `capitulo`, `corte_publicitario`, `voz_origen`.
+Pruebas: `pruebas/test_monetizacion.py` (50 comprobaciones ok, incluye a_remotion de punta a punta); regresión del pato 46/46 idénticos; `tsc` sin errores; still de Remotion con los campos nuevos renderiza igual. Motor vertical sin cambios.
+
 ## v0.7 — 2026-12-06 (andar como una persona: caminar, para atrás, trotar, correr)
 Reemplaza la caminata de costado de v0.6 (se veía rara: pasos "de cangrejo" y el cuerpo avanzaba a tirones).
 - **`Andar(desde, hasta, inicio, modo)`** (acciones.py; `Caminata` queda como alias). Marcha en tijera como una

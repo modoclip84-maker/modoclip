@@ -1,0 +1,21 @@
+{
+ "_nota": "Registro de derechos para monetizar. monetizable: si | no | revisar. Lo que no figura bloquea listo_para_monetizar. Actualizar al sumar cualquier musica, efecto, fondo o clip.",
+ "recursos": {
+  "pato": {"tipo": "personaje", "licencia": "propio (Modo Clip)", "monetizable": "si", "fuente": "motor/anim.py duck_layer"},
+  "motor": {"tipo": "animacion", "licencia": "propio (codigo del canal)", "monetizable": "si"},
+  "remotion": {"tipo": "render", "licencia": "Remotion License: gratis para equipos de hasta 3 personas, uso comercial incluido", "monetizable": "si", "fuente": "https://www.remotion.dev/license"},
+  "fuente:Anton-Regular.ttf": {"tipo": "fuente", "licencia": "SIL Open Font License 1.1", "monetizable": "si"},
+  "sfx:motor": {"tipo": "efecto", "licencia": "propio: sintetizado por codigo en motor/stories.py y motor/demo.py", "monetizable": "si"},
+  "fondo:blender": {"tipo": "fondo", "licencia": "propio: renderizado con herramientas/blender_escenario.py", "monetizable": "si"},
+  "clip:motor": {"tipo": "clip", "licencia": "propio: renderizado con el motor Python", "monetizable": "si"},
+  "voz:chatterbox-pepe": {"tipo": "voz", "licencia": "Chatterbox (MIT) + muestra de referencia pepe_ref.wav = audio generado en ElevenLabs con la voz de biblioteca 'pepe'", "monetizable": "revisar",
+   "nota": "RIESGO: la politica de uso de ElevenLabs prohibe usar su Output para desarrollar o mejorar otro modelo de IA, y la voz 'pepe' pertenece a un creador de su Voice Library. Clonarla con Chatterbox para un canal monetizado puede violar esos terminos. Opciones: (a) voz propia grabada por el dueño como referencia, (b) voz con licencia comercial explicita, (c) usar ElevenLabs 'pepe' directo con plan pago. Decide el dueño."},
+  "voz:elevenlabs-pepe": {"tipo": "voz", "licencia": "ElevenLabs: uso comercial solo con plan pago activo al generar", "monetizable": "revisar", "nota": "pasar a 'si' solo si el audio se genero con plan pago"},
+  "voz:propia": {"tipo": "voz", "licencia": "voz grabada por el dueño del canal", "monetizable": "si"}
+ },
+ "patrones": [
+  {"patron": "sfx/motor_*", "clave": "sfx:motor"},
+  {"patron": "escenarios/*", "clave": "fondo:blender"},
+  {"patron": "clips/motor_*", "clave": "clip:motor"}
+ ]
+}

@@ -24,6 +24,13 @@ Repo **público**: nunca subir voces, audios, videos, claves ni `.env` (ver `.gi
 4. `cd estudio && npx remotion render PatoHorizontal out/NOMBRE.mp4 --props=public/proyectos/NOMBRE/proyecto.json --crf=17`.
 5. `herramientas/masterizar.sh out/NOMBRE.mp4 out/NOMBRE_final.mp4` (-14 LUFS, true peak -1.5 dB, AAC 320k 48 kHz).
 6. Control de calidad: un fotograma por escena en hoja de contacto; mirar pato, subtítulos y encuadre.
+7. Monetización: `python3 motor/monetizacion.py estudio/public/proyectos/NOMBRE/proyecto.json --video estudio/out/NOMBRE_final.mp4` → `pausas_publicitarias.json` + `pausas_youtube_studio.txt`. Después de publicar, `--registrar`.
+
+## Monetización (política permanente, ver `docs/MONETIZACION.md`)
+- Videos horizontales de **10 a 15 min sin relleno**; pausas publicitarias solo en cortes naturales, **nunca** en medio de un chiste, diálogo, giro o momento clave; retención primero (~1 pausa cada 3 min, colocación automática apagada).
+- Marcar en `escenas.json` `momento` (chiste, remate, dialogo, giro, climax...), `bloque` y `capitulo`.
+- Todo recurso con derechos comerciales registrado en `docs/licencias.json`; nada repetitivo ni de plantilla (`docs/historial_videos.json`).
+- Las pausas se cargan a mano en YouTube Studio (ni vidIQ ni la API de YouTube pueden). Estado del canal en `docs/estado_canal.json`.
 
 ## Costos y recursos
 - Por defecto todo es gratis y local (Python, Remotion, Blender, Chatterbox, Whisper).

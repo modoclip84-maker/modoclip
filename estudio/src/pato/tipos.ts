@@ -30,11 +30,17 @@ export type EscenaPato = {
   entrada?: Entrada;
   sfx?: string | null; // archivo en public/sfx
   silencio?: boolean; // escena de giro: baja la musica
+  // Solo para el planificador de pausas publicitarias (motor/pausas.py); el render los ignora.
+  momento?: "gancho" | "chiste" | "remate" | "dialogo" | "giro" | "climax" | "tension" | "respiro";
+  bloque?: string; // escenas seguidas con el mismo bloque nunca se separan con un anuncio
+  capitulo?: string; // abre un acto nuevo: lugar natural para una pausa
+  corte_publicitario?: "preferido" | "prohibido";
 };
 
 export type ProyectoPato = {
   titulo: string;
   voz?: string | null;
+  voz_origen?: string; // clave de la voz en docs/licencias.json (control de derechos)
   musica?: string | null;
   volumenMusica?: number; // 0..1 (por defecto 0.12, se agacha bajo la voz)
   subtitulos?: boolean;
